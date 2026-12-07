@@ -36,6 +36,7 @@
       <option value="2000">2000</option><option value="3000">3000</option>
     </select>
     <button type="button" id="btnLatest" class="ghost">최근으로</button>
+    <button type="button" id="btnAutoY" class="ghost" hidden>가격 자동맞춤</button>
   </form>
   <div class="row tfs" id="tfs" role="group" aria-label="시간 단위"></div>
   <div class="row toggles" id="toggles"></div>
@@ -43,7 +44,7 @@
 
 <div class="msg" id="msg" hidden></div>
 <main class="chartWrap"><div id="chart"></div></main>
-<footer class="foot">데이터: OKX 공개 시세 (API 키 없음) · 1D/1W는 UTC 기준(한국 오전 9시 시작) · 투자 판단 책임은 본인에게 있습니다</footer>
+<footer class="foot">데이터: OKX 공개 시세 (API 키 없음) · 가격축 위아래로 끌기: 늘이기/줄이기, 더블클릭: 자동 · 1D/1W는 UTC 기준(한국 오전 9시 시작) · 투자 판단 책임은 본인에게 있습니다</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <script src="js/app.js"></script>

@@ -2,27 +2,27 @@
 // 서버 없이 브라우저에서 OKX 공개 API(키 불필요)로 캔들을 받아 그립니다.
 {
 'use strict';
-
+ 
 // ---------- 기본 설정 ----------
 const REST = 'https://www.okx.com';
 const WS_URL = 'wss://ws.okx.com/ws/v5/business';
 const P1 = 12, P2 = 48, P3 = 192, SMA_LEN = 200;
 const RULER_AHEAD = 100, RULER_W = 10;           // 눈금자: 현재 봉에서 100봉 오른쪽, 폭 10봉
 const FUTURE = Math.max(P3, RULER_AHEAD + RULER_W + 8) + 4; // 차트 오른쪽 빈 공간(봉 수)
-
+ 
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
 const TFS = [
   ['1m','1m',60e3], ['5m','5m',300e3], ['15m','15m',900e3], ['1H','1H',3600e3],
   ['4H','4H',14400e3], ['1D','1Dutc',864e5], ['1W','1Wutc',6048e5],
 ];
-
+ 
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
 const C = {
   hh1:'#FF9800', ll1:'#FFEB3B', hh2:'#00E676', ll2:'#4CAF50', hh3:'#00BCD4', ll3:'#2962FF',
   sma:'#F23645', up:'#26a69a', down:'#ef5350',
   bgUp:'rgba(0,200,83,0.2)', bgDn:'rgba(213,0,0,0.2)', bgNo:'rgba(120,123,134,0.2)',
 };
-
+ 
 const TOGGLES = [
   ['hh1','HH1 (12 상단)',C.hh1], ['ll1','LL1 (12 하단)',C.ll1],
   ['hh2','HH2 (48 상단)',C.hh2], ['ll2','LL2 (48 하단)',C.ll2],
@@ -31,26 +31,26 @@ const TOGGLES = [
   ['f1','미래선 12',C.hh1], ['f2','미래선 48',C.hh2], ['f3','미래선 192',C.hh3],
   ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'],
 ];
-
+ 
 const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1} };
 let S;
 try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('okxdc') || '{}')); S.show = Object.assign({}, DEF.show, S.show); }
 catch { S = structuredClone(DEF); }
 const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} };
-
+ 
 // ---------- 화면 요소 ----------
 const $ = id => document.getElementById(id);
 const chart = echarts.init($('chart'), null, { renderer:'canvas' });
 new ResizeObserver(() => chart.resize()).observe($('chart'));
-
+ 
 let candles = [];      // {t,o,h,l,c,v} 오래된 것 → 최신
 let gen = 0;           // 종목/시간 바뀔 때마다 증가 (이전 요청·소켓 무시용)
 let firstDraw = true;
 let ws = null, pingTimer = null;
-
+ 
 const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[3];
-
+ 
 function showMsg(text, info) {
   const m = $('msg');
   if (!text) { m.hidden = true; return; }
@@ -59,13 +59,13 @@ function showMsg(text, info) {
 function setConn(state, text) {
   const el = $('qConn'); el.className = 'conn ' + state; el.querySelector('b').textContent = text;
 }
-
+ 
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 $('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
 $('toggles').innerHTML = TOGGLES.map(([k,label,col]) =>
   `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('');
-
+ 
 $('tfs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   S.tf = b.dataset.tf;
@@ -90,7 +90,7 @@ $('btnPanel').addEventListener('click', () => {
   const p = $('panel'); p.hidden = !p.hidden;
   $('btnPanel').setAttribute('aria-expanded', !p.hidden);
 });
-
+ 
 // ---------- OKX REST: 과거 캔들 ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getJSON(url) {
@@ -102,7 +102,7 @@ async function getJSON(url) {
   return j.data;
 }
 const toCandle = a => ({ t:+a[0], o:+a[1], h:+a[2], l:+a[3], c:+a[4], v:+a[5] });
-
+ 
 // candles(최근 1440봉까지, 1회 300) → 부족하면 history-candles(1회 100)로 더 과거
 async function loadHistory(inst, bar, want, myGen) {
   const map = new Map();
@@ -120,10 +120,11 @@ async function loadHistory(inst, bar, want, myGen) {
   }
   return [...map.values()].sort((a, b) => a.t - b.t).slice(-want);
 }
-
+ 
 async function reload() {
   const my = ++gen;
   firstDraw = true;
+  yR = null; $('btnAutoY').hidden = true;
   closeWS();
   candles = [];
   chart.clear();
@@ -148,7 +149,7 @@ async function reload() {
       : 'OKX 데이터를 가져오지 못했습니다: ' + err.message);
   }
 }
-
+ 
 // ---------- OKX WebSocket: 실시간 ----------
 function closeWS() {
   clearInterval(pingTimer);
@@ -199,7 +200,7 @@ function scheduleRender() {
   if (renderTimer) return;
   renderTimer = setTimeout(() => { renderTimer = 0; render(); }, 250);
 }
-
+ 
 // ---------- 지표 계산 (파인 스크립트와 같은 방식) ----------
 function donchian(p) {
   const n = candles.length, hh = new Array(n).fill(null), ll = new Array(n).fill(null);
@@ -238,7 +239,7 @@ function futureSeries(vals, total) {
   out[n - 1 + vals.length] = vals[vals.length - 1];
   return out;
 }
-
+ 
 // ---------- 그리기 ----------
 const fmtP = v => v == null ? '-' : (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
 const pad = x => String(x).padStart(2, '0');
@@ -247,16 +248,16 @@ function fmtT(t) {
   return ms >= 864e5 ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
                      : `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-
+ 
 function render() {
   const n = candles.length; if (!n) return;
   const ms = tfInfo()[2], total = n + FUTURE, sh = S.show, last = candles[n - 1];
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
-
+ 
   const [hh1, ll1] = donchian(P1), [hh2, ll2] = donchian(P2), [hh3, ll3] = donchian(P3);
   const s200 = sma(SMA_LEN);
-
+ 
   // 48 채널 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
   const bg = []; let tu = false, td = false;
   for (let i = 0; i < n; i++) {
@@ -265,14 +266,14 @@ function render() {
     if (candles[i].l <= ll2[i]) { td = true; tu = false; }
     bg.push([i, hh2[i], ll2[i], tu ? 1 : td ? 2 : 0]);
   }
-
+ 
   // 시세 표시
   const prev = n > 1 ? candles[n - 2].c : last.o;
   const ch = (last.c - prev) / prev * 100, dir = ch >= 0 ? 'up' : 'down';
   $('qPrice').textContent = fmtP(last.c); $('qPrice').className = 'price ' + dir;
   $('qChg').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'; $('qChg').className = 'chg ' + dir;
   document.title = `${fmtP(last.c)} ${S.inst} · 돈치안`;
-
+ 
   const line = (name, data, color, width, on, extra) => Object.assign({
     name, type:'line', data: on ? data : [], showSymbol:false, step:'middle', connectNulls:false,
     lineStyle:{ color, width }, itemStyle:{ color }, emphasis:{ disabled:true }, animation:false, z:3,
@@ -280,13 +281,13 @@ function render() {
   const fut = (name, vals, color, on) => line(name, on ? futureSeries(vals, total) : [], color, 1, on,
     { step:false, lineStyle:{ color, width:1, type:'dashed', opacity:0.55 }, silent:true, tooltip:{ show:false } });
   const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
-
+ 
   const pr = {
     h1: projection(P1, true), l1: projection(P1, false),
     h2: projection(P2, true), l2: projection(P2, false),
     h3: projection(P3, true), l3: projection(P3, false),
   };
-
+ 
   const series = [
     { name:'캔들', type:'candlestick', z:4, animation:false,
       data: candles.map(c => [c.o, c.c, c.l, c.h]),
@@ -318,17 +319,17 @@ function render() {
     fut('미래중간1', mid(pr.h1, pr.l1), C.hh1, sh.f1 && sh.mid),
     rulerSeries(n, last.c, sh.ruler),
   ];
-
+ 
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
-    grid:{ left:8, right:78, top:12, bottom:54 },
+    grid:{ left:8, right:72, top:12, bottom:54 },
     xAxis:{ type:'category', data:xs, boundaryGap:true,
       axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
       splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d' } } },
-    yAxis:{ scale:true, position:'right',
-      axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:fmtP },
+    yAxis:{ scale:true, position:'right', min:yMin, max:yMax,
+      axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:fmtP, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => fmtP(p.value) } } },
     tooltip:{ trigger:'axis', axisPointer:{ type:'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
@@ -342,8 +343,6 @@ function render() {
       { type:'slider', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + 125), height:22, bottom:8,
         borderColor:'#262d37', fillerColor:'rgba(0,188,212,0.12)', textStyle:{ color:'#8a94a3' },
         dataBackground:{ lineStyle:{ color:'#3a4350' }, areaStyle:{ color:'#1a2029' } } },
-      { type:'slider', yAxisIndex:0, right:4, width:12, filterMode:'none', showDetail:false,
-        borderColor:'#262d37', fillerColor:'rgba(0,188,212,0.12)' },
     ];
     firstDraw = false;
     chart.setOption(opt, { notMerge:true });
@@ -352,7 +351,7 @@ function render() {
   }
   render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200 };
 }
-
+ 
 // 10% 눈금자: 현재가 기준 ±10%, 1% 눈금, 5% 굵은 선
 function rulerSeries(n, price, on) {
   const x0 = n - 1 + RULER_AHEAD, x1 = x0 + RULER_W;
@@ -382,7 +381,64 @@ function rulerSeries(n, price, on) {
       return { type:'group', children:kids, clipPath:{ type:'rect', shape:{ x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width + 70, height:params.coordSys.height } } };
     } };
 }
-
+ 
+// ---------- 가격 축 늘이기/줄이기 (트레이딩뷰 방식) ----------
+// 가격 축 위에서 위아래로 끌기 = 늘이기/줄이기, 휠 = 확대/축소, 더블클릭 = 자동 맞춤
+// 수동 상태에서는 차트 안을 위아래로 끌면 가격도 함께 이동
+let yR = null;                       // null이면 자동, [최저, 최고]면 수동
+function yMin() { return yR ? yR[0] : null; }
+function yMax() { return yR ? yR[1] : null; }
+function gridRect() {
+  try { return chart.getModel().getComponent('grid').coordinateSystem.getRect(); } catch { return null; }
+}
+function curRange() {
+  try { const e = chart.getModel().getComponent('yAxis').axis.scale.getExtent(); return [e[0], e[1]]; } catch { return null; }
+}
+function applyY(r) {
+  yR = r;
+  $('btnAutoY').hidden = !r;
+  chart.setOption({ yAxis:{ min:yMin, max:yMax } });
+}
+function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄이기
+  const mid = (base[0] + base[1]) / 2, half = (base[1] - base[0]) / 2 * factor;
+  if (half <= 0 || !isFinite(half)) return;
+  applyY([mid - half, mid + half]);
+}
+{
+  const el = $('chart');
+  const where = e => {
+    const r = gridRect(); if (!r) return '';
+    const b = el.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    if (y < r.y || y > r.y + r.height) return '';
+    if (x > r.x + r.width) return 'axis';
+    if (x >= r.x) return 'plot';
+    return '';
+  };
+  let drag = null;
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const w = where(e), base = yR || curRange(); if (!w || !base) return;
+    if (w === 'plot' && !yR) return;           // 자동 상태에서는 시간축 이동만
+    drag = { w, y:e.clientY, base, h:gridRect().height };
+    if (w === 'axis') { el.setPointerCapture(e.pointerId); e.preventDefault(); }
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) { el.style.cursor = where(e) === 'axis' ? 'ns-resize' : ''; return; }
+    const dy = e.clientY - drag.y;
+    if (drag.w === 'axis') scaleY(drag.base, Math.exp(dy * 0.006));    // 위로 끌면 늘어남, 아래로 끌면 줄어듦
+    else { const k = (drag.base[1] - drag.base[0]) / drag.h * dy; applyY([drag.base[0] + k, drag.base[1] + k]); }
+  });
+  const end = () => { drag = null; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', e => {
+    if (where(e) !== 'axis') return;
+    e.preventDefault();
+    const base = yR || curRange(); if (base) scaleY(base, e.deltaY > 0 ? 1.1 : 1 / 1.1);
+  }, { passive:false });
+  el.addEventListener('dblclick', e => { if (where(e) === 'axis') applyY(null); });
+}
+$('btnAutoY').addEventListener('click', () => applyY(null));
+ 
 function tooltip(ps) {
   if (!ps || !ps.length) return '';
   const i = ps[0].dataIndex, c = candles[i], k = render.cache;
@@ -397,11 +453,12 @@ function tooltip(ps) {
     + row('SMA200', k.s200[i], C.sma)
     + row('LL1 12', k.ll1[i], C.ll1) + row('LL2 48', k.ll2[i], C.ll2) + row('LL3 192', k.ll3[i], C.ll3) + '</div>';
 }
-
+ 
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && candles.length && (!ws || ws.readyState > 1)) openWS(gen);
 });
-
+ 
 reload();
 }
+ 
