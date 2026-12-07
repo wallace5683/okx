@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OKX 돈치안 차트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="quote">
+    <span class="inst" id="qInst">BTC-USDT-SWAP</span>
+    <span class="tf" id="qTf">1H</span>
+    <span class="price" id="qPrice">-</span>
+    <span class="chg" id="qChg"></span>
+    <span class="conn" id="qConn" title="실시간 연결 상태"><i></i><b>연결 전</b></span>
+  </div>
+  <button class="gear" id="btnPanel" aria-expanded="true" aria-controls="panel">설정</button>
+</header>
+
+<section class="panel" id="panel">
+  <form class="row" id="instForm">
+    <label for="inst">종목</label>
+    <input id="inst" list="instList" value="BTC-USDT-SWAP" autocomplete="off" spellcheck="false">
+    <datalist id="instList">
+      <option value="BTC-USDT-SWAP"><option value="ETH-USDT-SWAP"><option value="SOL-USDT-SWAP">
+      <option value="XRP-USDT-SWAP"><option value="DOGE-USDT-SWAP"><option value="BTC-USDT"><option value="ETH-USDT">
+    </datalist>
+    <button type="submit">적용</button>
+    <label for="bars">불러올 봉</label>
+    <select id="bars">
+      <option value="500">500</option><option value="1000" selected>1000</option>
+      <option value="2000">2000</option><option value="3000">3000</option>
+    </select>
+    <button type="button" id="btnLatest" class="ghost">최근으로</button>
+  </form>
+  <div class="row tfs" id="tfs" role="group" aria-label="시간 단위"></div>
+  <div class="row toggles" id="toggles"></div>
+</section>
+
+<div class="msg" id="msg" hidden></div>
+<main class="chartWrap"><div id="chart"></div></main>
+<footer class="foot">데이터: OKX 공개 시세 (API 키 없음) · 1D/1W는 UTC 기준(한국 오전 9시 시작) · 투자 판단 책임은 본인에게 있습니다</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

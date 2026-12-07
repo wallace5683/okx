@@ -1,0 +1,49 @@
+/* 어두운 트레이딩 화면. 숫자는 고정폭, 나머지는 IBM Plex Sans KR */
+:root{
+  --bg:#0e1116; --panel:#151a21; --line:#262d37; --ink:#d7dde5; --mute:#8a94a3;
+  --up:#26a69a; --down:#ef5350; --accent:#00bcd4;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans KR",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+.top{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.quote{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;flex:1}
+.inst{font-weight:600;font-size:17px}
+.tf{color:var(--mute);font-size:13px;border:1px solid var(--line);border-radius:4px;padding:0 6px}
+.price{font:500 20px/1 "IBM Plex Mono",monospace;white-space:nowrap}
+.chg{font:500 14px "IBM Plex Mono",monospace;white-space:nowrap}
+.chg.up,.price.up{color:var(--up)} .chg.down,.price.down{color:var(--down)}
+.conn{display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:12px}
+.conn i{width:8px;height:8px;border-radius:50%;background:#555}
+.conn.on i{background:var(--up);box-shadow:0 0 6px var(--up)}
+.conn.wait i{background:#f5a623}
+.conn.off i{background:var(--down)}
+.gear{background:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+.gear:hover,.gear[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
+.panel{background:var(--panel);border-bottom:1px solid var(--line);padding:8px 14px;display:grid;gap:8px}
+.panel[hidden]{display:none}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row label{color:var(--mute);font-size:13px}
+#inst{width:190px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-family:"IBM Plex Mono",monospace;text-transform:uppercase}
+select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.row button{background:#1f2630;border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+.row button:hover{border-color:var(--accent)}
+.row button.ghost{background:none}
+.tfs button{min-width:46px;font-family:"IBM Plex Mono",monospace}
+.tfs button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#04161a;font-weight:600}
+.toggles label{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-size:13px;border:1px solid var(--line);border-radius:999px;padding:4px 10px 4px 8px;cursor:pointer;user-select:none}
+.toggles input{margin:0;accent-color:var(--accent)}
+.toggles .sw{width:14px;height:3px;border-radius:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.msg{padding:8px 14px;background:#3a1d1f;color:#ffc9c7;border-bottom:1px solid #5a2a2d;font-size:13px}
+.msg.info{background:#16262b;color:#bfe9f0;border-color:#1f3b42}
+.chartWrap{flex:1;position:relative}
+#chart{position:absolute;inset:0}
+.foot{color:var(--mute);font-size:12px;padding:4px 14px;border-top:1px solid var(--line)}
+@media(max-width:600px){
+  .price{font-size:17px}
+  #inst{width:150px}
+  .foot{display:none}
+}

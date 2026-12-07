@@ -1,0 +1,407 @@
+// OKX 실시간 돈치안 차트 (HSB Wave: DC 12/48/192 + SMA200)
+// 서버 없이 브라우저에서 OKX 공개 API(키 불필요)로 캔들을 받아 그립니다.
+{
+'use strict';
+
+// ---------- 기본 설정 ----------
+const REST = 'https://www.okx.com';
+const WS_URL = 'wss://ws.okx.com/ws/v5/business';
+const P1 = 12, P2 = 48, P3 = 192, SMA_LEN = 200;
+const RULER_AHEAD = 100, RULER_W = 10;           // 눈금자: 현재 봉에서 100봉 오른쪽, 폭 10봉
+const FUTURE = Math.max(P3, RULER_AHEAD + RULER_W + 8) + 4; // 차트 오른쪽 빈 공간(봉 수)
+
+// 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
+const TFS = [
+  ['1m','1m',60e3], ['5m','5m',300e3], ['15m','15m',900e3], ['1H','1H',3600e3],
+  ['4H','4H',14400e3], ['1D','1Dutc',864e5], ['1W','1Wutc',6048e5],
+];
+
+// 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
+const C = {
+  hh1:'#FF9800', ll1:'#FFEB3B', hh2:'#00E676', ll2:'#4CAF50', hh3:'#00BCD4', ll3:'#2962FF',
+  sma:'#F23645', up:'#26a69a', down:'#ef5350',
+  bgUp:'rgba(0,200,83,0.2)', bgDn:'rgba(213,0,0,0.2)', bgNo:'rgba(120,123,134,0.2)',
+};
+
+const TOGGLES = [
+  ['hh1','HH1 (12 상단)',C.hh1], ['ll1','LL1 (12 하단)',C.ll1],
+  ['hh2','HH2 (48 상단)',C.hh2], ['ll2','LL2 (48 하단)',C.ll2],
+  ['hh3','HH3 (192 상단)',C.hh3], ['ll3','LL3 (192 하단)',C.ll3],
+  ['sma','SMA200',C.sma], ['bg','48 배경색','#7a7f8a'],
+  ['f1','미래선 12',C.hh1], ['f2','미래선 48',C.hh2], ['f3','미래선 192',C.hh3],
+  ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'],
+];
+
+const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000,
+  show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1} };
+let S;
+try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('okxdc') || '{}')); S.show = Object.assign({}, DEF.show, S.show); }
+catch { S = structuredClone(DEF); }
+const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} };
+
+// ---------- 화면 요소 ----------
+const $ = id => document.getElementById(id);
+const chart = echarts.init($('chart'), null, { renderer:'canvas' });
+new ResizeObserver(() => chart.resize()).observe($('chart'));
+
+let candles = [];      // {t,o,h,l,c,v} 오래된 것 → 최신
+let gen = 0;           // 종목/시간 바뀔 때마다 증가 (이전 요청·소켓 무시용)
+let firstDraw = true;
+let ws = null, pingTimer = null;
+
+const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[3];
+
+function showMsg(text, info) {
+  const m = $('msg');
+  if (!text) { m.hidden = true; return; }
+  m.hidden = false; m.textContent = text; m.className = 'msg' + (info ? ' info' : '');
+}
+function setConn(state, text) {
+  const el = $('qConn'); el.className = 'conn ' + state; el.querySelector('b').textContent = text;
+}
+
+// ---------- 설정창 ----------
+$('inst').value = S.inst; $('bars').value = String(S.bars);
+$('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
+$('toggles').innerHTML = TOGGLES.map(([k,label,col]) =>
+  `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('');
+
+$('tfs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.tf = b.dataset.tf;
+  const v = $('inst').value.trim().toUpperCase(); if (v) S.inst = v;   // 입력칸의 종목도 함께 적용
+  save();
+  for (const x of $('tfs').children) x.setAttribute('aria-pressed', x === b);
+  reload();
+});
+$('toggles').addEventListener('change', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  S.show[k] = e.target.checked ? 1 : 0; save(); render();
+});
+$('instForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('inst').value.trim().toUpperCase();
+  if (!v) return;
+  S.inst = v; $('inst').value = v; save(); reload();
+});
+$('bars').addEventListener('change', () => { S.bars = +$('bars').value; save(); reload(); });
+$('btnLatest').addEventListener('click', () => { firstDraw = true; render(); });
+$('btnPanel').addEventListener('click', () => {
+  const p = $('panel'); p.hidden = !p.hidden;
+  $('btnPanel').setAttribute('aria-expanded', !p.hidden);
+});
+
+// ---------- OKX REST: 과거 캔들 ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (j.code === '51001') throw new Error('그런 종목이 없습니다. 예: BTC-USDT-SWAP (선물), BTC-USDT (현물)');
+  if (j.code !== '0') throw new Error(j.msg || ('오류 코드 ' + j.code));
+  return j.data;
+}
+const toCandle = a => ({ t:+a[0], o:+a[1], h:+a[2], l:+a[3], c:+a[4], v:+a[5] });
+
+// candles(최근 1440봉까지, 1회 300) → 부족하면 history-candles(1회 100)로 더 과거
+async function loadHistory(inst, bar, want, myGen) {
+  const map = new Map();
+  let after = '', ep = 'candles';
+  while (map.size < want) {
+    const lim = ep === 'candles' ? 300 : 100;
+    const url = `${REST}/api/v5/market/${ep}?instId=${encodeURIComponent(inst)}&bar=${bar}&limit=${lim}` + (after ? `&after=${after}` : '');
+    const d = await getJSON(url);
+    if (myGen !== gen) return null;
+    if (!d.length) { if (ep === 'candles') { ep = 'history-candles'; continue; } break; }
+    for (const a of d) map.set(+a[0], toCandle(a));
+    after = d[d.length - 1][0];
+    showMsg(`과거 캔들 불러오는 중… ${Math.min(map.size, want)} / ${want}`, true);
+    await sleep(ep === 'candles' ? 80 : 120);   // OKX 요청 한도 여유
+  }
+  return [...map.values()].sort((a, b) => a.t - b.t).slice(-want);
+}
+
+async function reload() {
+  const my = ++gen;
+  firstDraw = true;
+  closeWS();
+  candles = [];
+  chart.clear();
+  $('qInst').textContent = S.inst; $('qTf').textContent = S.tf;
+  $('qPrice').textContent = '-'; $('qChg').textContent = ''; document.title = 'OKX 돈치안 차트';
+  setConn('wait', '불러오는 중');
+  const [, bar] = tfInfo();
+  try {
+    const data = await loadHistory(S.inst, bar, S.bars, my);
+    if (!data || my !== gen) return;
+    if (!data.length) throw new Error('캔들이 없습니다. 종목 이름을 확인해 주세요.');
+    candles = data;
+    showMsg('');
+    render();
+    openWS(my);
+  } catch (err) {
+    if (my !== gen) return;
+    setConn('off', '실패');
+    const net = err instanceof TypeError;
+    showMsg(net
+      ? 'OKX 서버에 접속하지 못했습니다. 인터넷 연결 또는 브라우저 차단(CORS)을 확인해 주세요. (' + err.message + ')'
+      : 'OKX 데이터를 가져오지 못했습니다: ' + err.message);
+  }
+}
+
+// ---------- OKX WebSocket: 실시간 ----------
+function closeWS() {
+  clearInterval(pingTimer);
+  if (ws) { ws.onclose = null; try { ws.close(); } catch {} ws = null; }
+}
+function openWS(my) {
+  closeWS();
+  const [, bar] = tfInfo();
+  const sock = new WebSocket(WS_URL);
+  ws = sock;
+  setConn('wait', '연결 중');
+  sock.onopen = () => {
+    sock.send(JSON.stringify({ op:'subscribe', args:[{ channel:'candle' + bar, instId:S.inst }] }));
+    pingTimer = setInterval(() => { if (sock.readyState === 1) sock.send('ping'); }, 25000);
+  };
+  sock.onmessage = e => {
+    if (my !== gen || e.data === 'pong') return;
+    const m = JSON.parse(e.data);
+    if (m.event === 'notice') return;
+    if (m.event === 'subscribe') { setConn('on', '실시간'); return; }
+    if (m.event === 'error') { setConn('off', '구독 오류'); showMsg('실시간 구독 오류: ' + m.msg); return; }
+    if (m.data) { for (const a of m.data) upsert(toCandle(a)); scheduleRender(); }
+  };
+  sock.onclose = () => {
+    if (my !== gen) return;
+    clearInterval(pingTimer);
+    setConn('off', '재연결 대기');
+    setTimeout(async () => {      // 끊긴 동안 빠진 봉을 채우고 다시 연결
+      if (my !== gen) return;
+      try {
+        const d = await getJSON(`${REST}/api/v5/market/candles?instId=${encodeURIComponent(S.inst)}&bar=${bar}&limit=300`);
+        if (my !== gen) return;
+        for (const a of d.reverse()) upsert(toCandle(a));
+        scheduleRender();
+      } catch {}
+      openWS(my);
+    }, 3000);
+  };
+}
+function upsert(k) {
+  const last = candles[candles.length - 1];
+  if (!last || k.t > last.t) candles.push(k);
+  else if (k.t === last.t) candles[candles.length - 1] = k;
+  else { const i = candles.findIndex(x => x.t === k.t); if (i >= 0) candles[i] = k; }
+}
+let renderTimer = 0;
+function scheduleRender() {
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => { renderTimer = 0; render(); }, 250);
+}
+
+// ---------- 지표 계산 (파인 스크립트와 같은 방식) ----------
+function donchian(p) {
+  const n = candles.length, hh = new Array(n).fill(null), ll = new Array(n).fill(null);
+  for (let i = p - 1; i < n; i++) {
+    let h = -Infinity, l = Infinity;
+    for (let j = i - p + 1; j <= i; j++) { if (candles[j].h > h) h = candles[j].h; if (candles[j].l < l) l = candles[j].l; }
+    hh[i] = h; ll[i] = l;
+  }
+  return [hh, ll];
+}
+function sma(len) {
+  const n = candles.length, out = new Array(n).fill(null);
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    s += candles[i].c; if (i >= len) s -= candles[i - len].c;
+    if (i >= len - 1) out[i] = s / len;
+  }
+  return out;
+}
+// 미래 k봉 뒤 투영값: 창 안에 남는 현재 봉들의 최고/최저 (k = 0 ~ p-1)
+function projection(p, isHigh) {
+  const n = candles.length; if (n < p) return null;
+  const vals = new Array(p); let m = null;
+  for (let last = 0; last < p; last++) {
+    const c = candles[n - 1 - last], v = isHigh ? c.h : c.l;
+    m = m === null ? v : (isHigh ? Math.max(m, v) : Math.min(m, v));
+    vals[p - 1 - last] = m;
+  }
+  return vals;
+}
+// 미래 구간 데이터: 현재 봉 위치부터 p봉, 끝에서 한 봉 더 연장
+function futureSeries(vals, total) {
+  const n = candles.length, out = new Array(total).fill(null);
+  if (!vals) return out;
+  for (let k = 0; k < vals.length; k++) out[n - 1 + k] = vals[k];
+  out[n - 1 + vals.length] = vals[vals.length - 1];
+  return out;
+}
+
+// ---------- 그리기 ----------
+const fmtP = v => v == null ? '-' : (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
+const pad = x => String(x).padStart(2, '0');
+function fmtT(t) {
+  const d = new Date(t), ms = tfInfo()[2];
+  return ms >= 864e5 ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
+                     : `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function render() {
+  const n = candles.length; if (!n) return;
+  const ms = tfInfo()[2], total = n + FUTURE, sh = S.show, last = candles[n - 1];
+  const xs = new Array(total);
+  for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
+
+  const [hh1, ll1] = donchian(P1), [hh2, ll2] = donchian(P2), [hh3, ll3] = donchian(P3);
+  const s200 = sma(SMA_LEN);
+
+  // 48 채널 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
+  const bg = []; let tu = false, td = false;
+  for (let i = 0; i < n; i++) {
+    if (hh2[i] == null) continue;
+    if (candles[i].h >= hh2[i]) { tu = true; td = false; }
+    if (candles[i].l <= ll2[i]) { td = true; tu = false; }
+    bg.push([i, hh2[i], ll2[i], tu ? 1 : td ? 2 : 0]);
+  }
+
+  // 시세 표시
+  const prev = n > 1 ? candles[n - 2].c : last.o;
+  const ch = (last.c - prev) / prev * 100, dir = ch >= 0 ? 'up' : 'down';
+  $('qPrice').textContent = fmtP(last.c); $('qPrice').className = 'price ' + dir;
+  $('qChg').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'; $('qChg').className = 'chg ' + dir;
+  document.title = `${fmtP(last.c)} ${S.inst} · 돈치안`;
+
+  const line = (name, data, color, width, on, extra) => Object.assign({
+    name, type:'line', data: on ? data : [], showSymbol:false, step:'middle', connectNulls:false,
+    lineStyle:{ color, width }, itemStyle:{ color }, emphasis:{ disabled:true }, animation:false, z:3,
+  }, extra || {});
+  const fut = (name, vals, color, on) => line(name, on ? futureSeries(vals, total) : [], color, 1, on,
+    { step:false, lineStyle:{ color, width:1, type:'dashed', opacity:0.55 }, silent:true, tooltip:{ show:false } });
+  const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
+
+  const pr = {
+    h1: projection(P1, true), l1: projection(P1, false),
+    h2: projection(P2, true), l2: projection(P2, false),
+    h3: projection(P3, true), l3: projection(P3, false),
+  };
+
+  const series = [
+    { name:'캔들', type:'candlestick', z:4, animation:false,
+      data: candles.map(c => [c.o, c.c, c.l, c.h]),
+      itemStyle:{ color:C.up, color0:C.down, borderColor:C.up, borderColor0:C.down },
+      markLine:{ symbol:'none', silent:true, animation:false,
+        lineStyle:{ color: dir === 'up' ? C.up : C.down, type:'dotted', width:1 },
+        label:{ position:'end', formatter: () => fmtP(last.c), color:'#fff',
+          backgroundColor: dir === 'up' ? C.up : C.down, padding:[2,4], fontFamily:'IBM Plex Mono' },
+        data:[{ yAxis:last.c }] } },
+    { name:'48배경', type:'custom', z:1, silent:true, animation:false, tooltip:{ show:false },
+      data: sh.bg ? bg : [], encode:{ x:0, y:[1,2] },
+      renderItem(params, api) {
+        const a = api.coord([api.value(0), api.value(1)]), b = api.coord([api.value(0), api.value(2)]);
+        const w = api.size([1, 0])[0], st = api.value(3);
+        const rect = echarts.graphic.clipRectByRect(
+          { x:a[0] - w / 2, y:a[1], width:w + 0.5, height:b[1] - a[1] },
+          { x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width, height:params.coordSys.height });
+        return rect && { type:'rect', shape:rect, style:{ fill: st === 1 ? C.bgUp : st === 2 ? C.bgDn : C.bgNo } };
+      } },
+    line('SMA200', s200, C.sma, 2, sh.sma, { step:false }),
+    line('HH1', hh1, C.hh1, 1, sh.hh1), line('LL1', ll1, C.ll1, 1, sh.ll1),
+    line('HH2', hh2, C.hh2, 1, sh.hh2), line('LL2', ll2, C.ll2, 1, sh.ll2),
+    line('HH3', hh3, C.hh3, 2, sh.hh3), line('LL3', ll3, C.ll3, 2, sh.ll3),
+    fut('미래HH3', pr.h3, C.hh3, sh.f3), fut('미래LL3', pr.l3, C.ll3, sh.f3),
+    fut('미래HH2', pr.h2, C.hh2, sh.f2), fut('미래LL2', pr.l2, C.ll2, sh.f2),
+    fut('미래HH1', pr.h1, C.hh1, sh.f1), fut('미래LL1', pr.l1, C.ll1, sh.f1),
+    fut('미래중간3', mid(pr.h3, pr.l3), C.hh3, sh.f3 && sh.mid),
+    fut('미래중간2', mid(pr.h2, pr.l2), C.hh2, sh.f2 && sh.mid),
+    fut('미래중간1', mid(pr.h1, pr.l1), C.hh1, sh.f1 && sh.mid),
+    rulerSeries(n, last.c, sh.ruler),
+  ];
+
+  const opt = {
+    backgroundColor:'#0e1116',
+    textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
+    grid:{ left:8, right:78, top:12, bottom:54 },
+    xAxis:{ type:'category', data:xs, boundaryGap:true,
+      axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
+      splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
+      axisPointer:{ label:{ backgroundColor:'#2a323d' } } },
+    yAxis:{ scale:true, position:'right',
+      axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:fmtP },
+      splitLine:{ lineStyle:{ color:'#1a2029' } },
+      axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => fmtP(p.value) } } },
+    tooltip:{ trigger:'axis', axisPointer:{ type:'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
+      borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip,
+      position:(pt, _p, _d, _r, size) => [pt[0] > size.viewSize[0] / 2 ? 12 : size.viewSize[0] - size.contentSize[0] - 90, 12] },
+    series,
+  };
+  if (firstDraw) {
+    opt.dataZoom = [
+      { type:'inside', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + 125), filterMode:'filter' },
+      { type:'slider', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + 125), height:22, bottom:8,
+        borderColor:'#262d37', fillerColor:'rgba(0,188,212,0.12)', textStyle:{ color:'#8a94a3' },
+        dataBackground:{ lineStyle:{ color:'#3a4350' }, areaStyle:{ color:'#1a2029' } } },
+      { type:'slider', yAxisIndex:0, right:4, width:12, filterMode:'none', showDetail:false,
+        borderColor:'#262d37', fillerColor:'rgba(0,188,212,0.12)' },
+    ];
+    firstDraw = false;
+    chart.setOption(opt, { notMerge:true });
+  } else {
+    chart.setOption(opt, { replaceMerge:['series'] });
+  }
+  render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200 };
+}
+
+// 10% 눈금자: 현재가 기준 ±10%, 1% 눈금, 5% 굵은 선
+function rulerSeries(n, price, on) {
+  const x0 = n - 1 + RULER_AHEAD, x1 = x0 + RULER_W;
+  return { name:'눈금자', type:'custom', z:5, silent:true, animation:false, tooltip:{ show:false },
+    data: on ? [[x0, price]] : [], encode:{ x:0, y:1 },
+    renderItem(params, api) {
+      const X = i => api.coord([i, price])[0], Y = v => api.coord([x0, v])[1];
+      const l = X(x0) - api.size([1,0])[0] / 2, r = X(x1) + api.size([1,0])[0] / 2;
+      const kids = [], dense = Math.abs(Y(price * 1.01) - Y(price)) < 13;
+      const box = (top, bot, fill) => kids.push({ type:'rect', shape:{ x:l, y:Y(top), width:r - l, height:Y(bot) - Y(top) }, style:{ fill } });
+      box(price * 1.10, price * 1.05, 'rgba(242,54,69,0.25)');
+      box(price * 1.05, price,        'rgba(255,152,0,0.25)');
+      box(price,        price * 0.95, 'rgba(76,175,80,0.25)');
+      box(price * 0.95, price * 0.90, 'rgba(41,98,255,0.25)');
+      const hl = (v, stroke, w) => kids.push({ type:'line', shape:{ x1:l, y1:Y(v), x2:r, y2:Y(v) }, style:{ stroke, lineWidth:w } });
+      const txt = (v, s, fill) => kids.push({ type:'text', x:r + 4, y:Y(v), style:{ text:s, fill, fontSize:11, verticalAlign:'middle', fontFamily:'IBM Plex Mono' } });
+      for (let i = 1; i <= 9; i++) {
+        if (i !== 5) { hl(price * (1 + i/100), 'rgba(178,181,190,0.6)', 1); hl(price * (1 - i/100), 'rgba(178,181,190,0.6)', 1); }
+        if (i !== 5 && dense) continue;   // 화면이 좁으면 5%·10% 글자만
+        txt(price * (1 + i/100), '+' + i + '%', '#b2b5be'); txt(price * (1 - i/100), '-' + i + '%', '#b2b5be');
+      }
+      hl(price * 1.05, 'rgba(255,255,255,0.8)', 2); hl(price * 0.95, 'rgba(255,255,255,0.8)', 2);
+      hl(price, '#fff', 2);
+      kids.push({ type:'rect', shape:{ x:l, y:Y(price * 1.1), width:r - l, height:Y(price * 0.9) - Y(price * 1.1) },
+        style:{ fill:'none', stroke:'rgba(120,123,134,0.7)', lineWidth:2 } });
+      txt(price * 1.1, '+10%', '#fff'); txt(price, '0%', '#fff'); txt(price * 0.9, '-10%', '#fff');
+      return { type:'group', children:kids, clipPath:{ type:'rect', shape:{ x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width + 70, height:params.coordSys.height } } };
+    } };
+}
+
+function tooltip(ps) {
+  if (!ps || !ps.length) return '';
+  const i = ps[0].dataIndex, c = candles[i], k = render.cache;
+  if (!c || !k) return '';
+  const row = (lab, v, col) => v == null ? '' : `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:${col||'#8a94a3'}">${lab}</span><b style="font-family:IBM Plex Mono;font-weight:500">${fmtP(v)}</b></div>`;
+  const chg = (c.c - c.o) / c.o * 100;
+  return `<div style="min-width:170px"><div style="color:#8a94a3;margin-bottom:4px">${fmtT(c.t)}</div>`
+    + row('시가', c.o) + row('고가', c.h) + row('저가', c.l) + row('종가', c.c)
+    + `<div style="text-align:right;color:${chg>=0?C.up:C.down}">${chg>=0?'+':''}${chg.toFixed(2)}%</div>`
+    + '<hr style="border:0;border-top:1px solid #2a323d;margin:4px 0">'
+    + row('HH3 192', k.hh3[i], C.hh3) + row('HH2 48', k.hh2[i], C.hh2) + row('HH1 12', k.hh1[i], C.hh1)
+    + row('SMA200', k.s200[i], C.sma)
+    + row('LL1 12', k.ll1[i], C.ll1) + row('LL2 48', k.ll2[i], C.ll2) + row('LL3 192', k.ll3[i], C.ll3) + '</div>';
+}
+
+// 브라우저 탭이 다시 보이면 소켓 상태 점검
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && candles.length && (!ws || ws.readyState > 1)) openWS(gen);
+});
+
+reload();
+}
