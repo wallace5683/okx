@@ -55,6 +55,31 @@ select{background:var(--bg);border:1px solid var(--line);border-radius:6px;paddi
 .tools button[data-tool=cursor] svg path{fill:currentColor;stroke:none}
 .tools .color input{width:24px;height:24px;border:0;padding:0;background:none;cursor:pointer}
 .tools button.warn{background:var(--down);color:#fff}
+/* 설정 대화상자 */
+dialog{overflow:hidden;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0;width:min(520px,94vw);max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.dlgf{display:flex;flex-direction:column;max-height:90vh}
+.dlgf h2{margin:0;padding:14px 18px;font-size:17px;font-weight:600;border-bottom:1px solid var(--line)}
+#dlgBody{padding:12px 18px;overflow:auto}
+.dt{border-collapse:collapse;width:100%}
+.dt th{color:var(--mute);font-weight:400;font-size:12px;text-align:left;padding:4px}
+.dt td{padding:4px}
+.dt input[type=number]{width:90px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:inherit;font:14px "IBM Plex Mono",monospace}
+.dt select,.frow select,.frow input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:inherit}
+.frow input[type=number]{width:90px}
+input[type=color]{width:36px;height:28px;border:1px solid var(--line);border-radius:6px;background:none;padding:2px;cursor:pointer}
+.frow{display:flex;gap:16px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.frow label{display:flex;gap:8px;align-items:center;font-size:14px}
+.frow .ck{min-width:150px}
+.hint{color:var(--mute);font-size:12px;margin:12px 0 0}
+.del{background:none;border:1px solid transparent;color:var(--mute);border-radius:6px;width:30px;height:30px;cursor:pointer}
+.del:hover{border-color:var(--down);color:var(--down)}
+.add{margin-top:8px;background:none;border:1px dashed var(--line);color:var(--ink);border-radius:6px;padding:6px 12px;cursor:pointer}
+.dlgb{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.dlgb .sp{flex:1}
+.dlgb button{border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer;background:none;color:inherit}
+.dlgb .pri{background:var(--accent);border-color:var(--accent);color:#04161a;font-weight:600}
+#btnInd{border-radius:999px;padding:4px 12px;background:none;border:1px solid var(--accent);color:var(--accent);cursor:pointer}
 .foot{color:var(--mute);font-size:12px;padding:4px 14px;border-top:1px solid var(--line)}
 @media(max-width:600px){
   .price{font-size:17px}

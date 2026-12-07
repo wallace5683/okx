@@ -6,9 +6,7 @@
 // ---------- 기본 설정 ----------
 const REST = 'https://www.okx.com';
 const WS_URL = 'wss://ws.okx.com/ws/v5/business';
-const P1 = 12, P2 = 48, P3 = 192, SMA_LEN = 200;
 const RULER_AHEAD = 100, RULER_W = 10;           // 눈금자: 현재 봉에서 100봉 오른쪽, 폭 10봉
-const FUTURE = Math.max(P3, RULER_AHEAD + RULER_W + 8) + 4; // 차트 오른쪽 빈 공간(봉 수)
  
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
 const TFS = [
@@ -18,25 +16,41 @@ const TFS = [
  
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
 const C = {
-  hh1:'#FF9800', ll1:'#FFEB3B', hh2:'#00E676', ll2:'#4CAF50', hh3:'#00BCD4', ll3:'#2962FF',
-  sma:'#F23645', up:'#26a69a', down:'#ef5350',
+  up:'#26a69a', down:'#ef5350',
   bgUp:'rgba(0,200,83,0.2)', bgDn:'rgba(213,0,0,0.2)', bgNo:'rgba(120,123,134,0.2)',
 };
  
-const TOGGLES = [
-  ['hh1','HH1 (12 상단)',C.hh1], ['ll1','LL1 (12 하단)',C.ll1],
-  ['hh2','HH2 (48 상단)',C.hh2], ['ll2','LL2 (48 하단)',C.ll2],
-  ['hh3','HH3 (192 상단)',C.hh3], ['ll3','LL3 (192 하단)',C.ll3],
-  ['sma','SMA200',C.sma], ['bg','48 배경색','#7a7f8a'],
-  ['f1','미래선 12',C.hh1], ['f2','미래선 48',C.hh2], ['f3','미래선 192',C.hh3],
-  ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'],
-];
+// 지표 기본값 (설정창 '지표 설정'에서 바꿀 수 있음)
+const IND_DEF = {
+  p:[12, 48, 192],                              // 돈치안 기간
+  up:['#FF9800', '#00E676', '#00BCD4'],         // 상단 색
+  lo:['#FFEB3B', '#4CAF50', '#2962FF'],         // 하단 색
+  w:[1, 1, 2],                                  // 선 굵기
+  bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
+  smaLen:200, smaCol:'#F23645',
+};
  
-const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000, ind:IND_DEF,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1} };
 let S;
-try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('okxdc') || '{}')); S.show = Object.assign({}, DEF.show, S.show); }
-catch { S = structuredClone(DEF); }
+try {
+  S = Object.assign({}, structuredClone(DEF), JSON.parse(localStorage.getItem('okxdc') || '{}'));
+  S.show = Object.assign({}, DEF.show, S.show);
+  S.ind = Object.assign(structuredClone(IND_DEF), S.ind);
+} catch { S = structuredClone(DEF); }
+const I = () => S.ind;
+const futureLen = () => Math.max(...I().p, RULER_AHEAD + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
+function togglesList() {
+  const d = I(), p = d.p;
+  return [
+    ['hh1',`HH1 (${p[0]} 상단)`,d.up[0]], ['ll1',`LL1 (${p[0]} 하단)`,d.lo[0]],
+    ['hh2',`HH2 (${p[1]} 상단)`,d.up[1]], ['ll2',`LL2 (${p[1]} 하단)`,d.lo[1]],
+    ['hh3',`HH3 (${p[2]} 상단)`,d.up[2]], ['ll3',`LL3 (${p[2]} 하단)`,d.lo[2]],
+    ['sma',`SMA${d.smaLen}`,d.smaCol], ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
+    ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
+    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'],
+  ];
+}
 const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} };
  
 // ---------- 화면 요소 ----------
@@ -63,8 +77,12 @@ function setConn(state, text) {
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 $('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
-$('toggles').innerHTML = TOGGLES.map(([k,label,col]) =>
-  `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('');
+function buildToggles() {
+  $('toggles').innerHTML = togglesList().map(([k,label,col]) =>
+    `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
+    + '<button type="button" id="btnInd" class="ghost">지표 설정</button>';
+}
+buildToggles();
  
 $('tfs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -253,20 +271,22 @@ function fmtT(t) {
  
 function render() {
   const n = candles.length; if (!n) return;
-  const ms = tfInfo()[2], total = n + FUTURE, sh = S.show, last = candles[n - 1];
+  const ms = tfInfo()[2], total = n + futureLen(), sh = S.show, last = candles[n - 1], d = I();
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
  
-  const [hh1, ll1] = donchian(P1), [hh2, ll2] = donchian(P2), [hh3, ll3] = donchian(P3);
-  const s200 = sma(SMA_LEN);
+  const dc = d.p.map(donchian);                    // [[상단, 하단] × 3]
+  const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
+  const s200 = sma(d.smaLen);
  
-  // 48 채널 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
+  // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
+  const [bh, bl] = dc[d.bg] || dc[1];
   const bg = []; let tu = false, td = false;
   for (let i = 0; i < n; i++) {
-    if (hh2[i] == null) continue;
-    if (candles[i].h >= hh2[i]) { tu = true; td = false; }
-    if (candles[i].l <= ll2[i]) { td = true; tu = false; }
-    bg.push([i, hh2[i], ll2[i], tu ? 1 : td ? 2 : 0]);
+    if (bh[i] == null) continue;
+    if (candles[i].h >= bh[i]) { tu = true; td = false; }
+    if (candles[i].l <= bl[i]) { td = true; tu = false; }
+    bg.push([i, bh[i], bl[i], tu ? 1 : td ? 2 : 0]);
   }
  
   // 시세 표시
@@ -285,9 +305,9 @@ function render() {
   const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
  
   const pr = {
-    h1: projection(P1, true), l1: projection(P1, false),
-    h2: projection(P2, true), l2: projection(P2, false),
-    h3: projection(P3, true), l3: projection(P3, false),
+    h1: projection(d.p[0], true), l1: projection(d.p[0], false),
+    h2: projection(d.p[1], true), l2: projection(d.p[1], false),
+    h3: projection(d.p[2], true), l3: projection(d.p[2], false),
   };
  
   const series = [
@@ -309,16 +329,16 @@ function render() {
           { x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width, height:params.coordSys.height });
         return rect && { type:'rect', shape:rect, style:{ fill: st === 1 ? C.bgUp : st === 2 ? C.bgDn : C.bgNo } };
       } },
-    line('SMA200', s200, C.sma, 2, sh.sma, { step:false }),
-    line('HH1', hh1, C.hh1, 1, sh.hh1), line('LL1', ll1, C.ll1, 1, sh.ll1),
-    line('HH2', hh2, C.hh2, 1, sh.hh2), line('LL2', ll2, C.ll2, 1, sh.ll2),
-    line('HH3', hh3, C.hh3, 2, sh.hh3), line('LL3', ll3, C.ll3, 2, sh.ll3),
-    fut('미래HH3', pr.h3, C.hh3, sh.f3), fut('미래LL3', pr.l3, C.ll3, sh.f3),
-    fut('미래HH2', pr.h2, C.hh2, sh.f2), fut('미래LL2', pr.l2, C.ll2, sh.f2),
-    fut('미래HH1', pr.h1, C.hh1, sh.f1), fut('미래LL1', pr.l1, C.ll1, sh.f1),
-    fut('미래중간3', mid(pr.h3, pr.l3), C.hh3, sh.f3 && sh.mid),
-    fut('미래중간2', mid(pr.h2, pr.l2), C.hh2, sh.f2 && sh.mid),
-    fut('미래중간1', mid(pr.h1, pr.l1), C.hh1, sh.f1 && sh.mid),
+    line('SMA', s200, d.smaCol, 2, sh.sma, { step:false }),
+    line('HH1', hh1, d.up[0], d.w[0], sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], sh.ll1),
+    line('HH2', hh2, d.up[1], d.w[1], sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], sh.ll2),
+    line('HH3', hh3, d.up[2], d.w[2], sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], sh.ll3),
+    fut('미래HH3', pr.h3, d.up[2], sh.f3), fut('미래LL3', pr.l3, d.lo[2], sh.f3),
+    fut('미래HH2', pr.h2, d.up[1], sh.f2), fut('미래LL2', pr.l2, d.lo[1], sh.f2),
+    fut('미래HH1', pr.h1, d.up[0], sh.f1), fut('미래LL1', pr.l1, d.lo[0], sh.f1),
+    fut('미래중간3', mid(pr.h3, pr.l3), d.up[2], sh.f3 && sh.mid),
+    fut('미래중간2', mid(pr.h2, pr.l2), d.up[1], sh.f2 && sh.mid),
+    fut('미래중간1', mid(pr.h1, pr.l1), d.up[0], sh.f1 && sh.mid),
     rulerSeries(n, last.c, sh.ruler),
   ];
  
@@ -443,7 +463,7 @@ $('btnAutoY').addEventListener('click', () => applyY(null));
  
 function tooltip(ps) {
   if (!ps || !ps.length) return '';
-  const i = ps[0].dataIndex, c = candles[i], k = render.cache;
+  const i = ps[0].dataIndex, c = candles[i], k = render.cache, d = I(), p = d.p;
   if (!c || !k) return '';
   const row = (lab, v, col) => v == null ? '' : `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:${col||'#8a94a3'}">${lab}</span><b style="font-family:IBM Plex Mono;font-weight:500">${fmtP(v)}</b></div>`;
   const chg = (c.c - c.o) / c.o * 100;
@@ -451,19 +471,29 @@ function tooltip(ps) {
     + row('시가', c.o) + row('고가', c.h) + row('저가', c.l) + row('종가', c.c)
     + `<div style="text-align:right;color:${chg>=0?C.up:C.down}">${chg>=0?'+':''}${chg.toFixed(2)}%</div>`
     + '<hr style="border:0;border-top:1px solid #2a323d;margin:4px 0">'
-    + row('HH3 192', k.hh3[i], C.hh3) + row('HH2 48', k.hh2[i], C.hh2) + row('HH1 12', k.hh1[i], C.hh1)
-    + row('SMA200', k.s200[i], C.sma)
-    + row('LL1 12', k.ll1[i], C.ll1) + row('LL2 48', k.ll2[i], C.ll2) + row('LL3 192', k.ll3[i], C.ll3) + '</div>';
+    + row('HH3 ' + p[2], k.hh3[i], d.up[2]) + row('HH2 ' + p[1], k.hh2[i], d.up[1]) + row('HH1 ' + p[0], k.hh1[i], d.up[0])
+    + row('SMA' + d.smaLen, k.s200[i], d.smaCol)
+    + row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2]) + '</div>';
 }
  
 // ---------- 그리기 도구 (추세선, 수평선, 피보나치) ----------
 // 점은 {t: 시각(ms), p: 가격}으로 저장 → 확대/이동/가격축 조정, 다른 시간 단위에서도 같은 자리에 표시
 // 종목별로 브라우저에 저장 (트레이딩뷰처럼 시간 단위끼리 공유)
-const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
-const FIBC = ['#787b86','#f23645','#ff9800','#4caf50','#089981','#00bcd4','#787b86','#2962ff'];
+// 피보나치 기본 설정 (트레이딩뷰 기본 레벨과 색)
+const FIB_BASE = { levels:[
+    { v:0, on:true, c:'#787b86' }, { v:0.236, on:true, c:'#f23645' }, { v:0.382, on:true, c:'#ff9800' },
+    { v:0.5, on:true, c:'#4caf50' }, { v:0.618, on:true, c:'#089981' }, { v:0.786, on:true, c:'#00bcd4' },
+    { v:1, on:true, c:'#787b86' }, { v:1.618, on:true, c:'#2962ff' }, { v:2.618, on:false, c:'#f23645' },
+    { v:3.618, on:false, c:'#9c27b0' }, { v:4.236, on:false, c:'#e91e63' } ],
+  price:true, label:true, fill:true, extL:false, extR:false, rev:false };
+function fibTemplate() {
+  try { const t = JSON.parse(localStorage.getItem('okxfibdef') || 'null'); if (t && Array.isArray(t.levels)) return t; } catch {}
+  return structuredClone(FIB_BASE);
+}
+const fibOf = d => d.fib || (d.fib = fibTemplate());
 const ov = $('draw');
 let drawings = [], sel = -1, tool = 'cursor', pending = null, dragD = null, ver = 0, lastKey = '';
-let drawColor = '#2962ff';
+let drawColor = '#2962ff', lastDown = {};
 const dKey = () => 'okxdraw:' + S.inst;
 function loadDrawings() {
   try { drawings = JSON.parse(localStorage.getItem(dKey()) || '[]'); if (!Array.isArray(drawings)) drawings = []; } catch { drawings = []; }
@@ -520,18 +550,24 @@ function shapeSVG(d, i, V, preview) {
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${on?2:1.5}"/>`;
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
   } else if (d.type === 'fib') {
-    const L = Math.min(x1, x2), W = Math.max(Math.abs(x2 - x1), 2);
-    const lv = FIB.map(f => d.b.p + (d.a.p - d.b.p) * f);   // 끝점 0, 시작점 1 (트레이딩뷰와 같음)
-    for (let k = 0; k < FIB.length - 1; k++) {
-      const ya = V.Y(lv[k]), yb = V.Y(lv[k + 1]);
-      out += `<rect x="${L}" y="${Math.min(ya, yb)}" width="${W}" height="${Math.abs(yb - ya)}" fill="${FIBC[k + 1]}" fill-opacity="0.08"/>`;
+    const F = fibOf(d);
+    const lv = F.levels.filter(l => l.on && isFinite(l.v)).sort((m, n) => m.v - n.v);
+    const [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];          // 기본: 끝점 0, 시작점 1 (트레이딩뷰와 같음)
+    const price = v => B.p + (A.p - B.p) * v;
+    const L0 = Math.min(x1, x2), R0 = Math.max(x1, x2, L0 + 2);
+    const L = F.extL ? g.x : L0, Rr = F.extR ? R : R0;
+    if (F.fill) for (let k = 0; k < lv.length - 1; k++) {
+      const ya = V.Y(price(lv[k].v)), yb = V.Y(price(lv[k + 1].v));
+      out += `<rect x="${L}" y="${Math.min(ya, yb)}" width="${Rr - L}" height="${Math.abs(yb - ya)}" fill="${esc(lv[k + 1].c)}" fill-opacity="0.1"/>`;
     }
-    FIB.forEach((f, k) => {
-      const y = V.Y(lv[k]);
-      out += `<line x1="${L}" y1="${y}" x2="${L + W}" y2="${y}" stroke="${FIBC[k]}" stroke-width="1"/>`;
-      out += `<text x="${L - 4}" y="${y + 4}" fill="${FIBC[k]}" text-anchor="end">${f} (${fmtP(lv[k])})</text>`;
-      if (!preview) out += `<line class="hit" data-i="${i}" x1="${L}" y1="${y}" x2="${L + W}" y2="${y}"/>`;
-    });
+    for (const l of lv) {
+      const pv = price(l.v), y = V.Y(pv), c = esc(l.c);
+      out += `<line x1="${L}" y1="${y}" x2="${Rr}" y2="${y}" stroke="${c}" stroke-width="1"/>`;
+      const txt = (F.label ? String(l.v) : '') + (F.price ? (F.label ? ' (' + fmtP(pv) + ')' : fmtP(pv)) : '');
+      if (txt) out += F.extL ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`
+                             : `<text x="${L0 - 4}" y="${y + 4}" fill="${c}" text-anchor="end">${txt}</text>`;
+      if (!preview) out += `<line class="hit" data-i="${i}" x1="${L}" y1="${y}" x2="${Rr}" y2="${y}"/>`;
+    }
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/>`;
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
   }
@@ -580,6 +616,9 @@ ov.addEventListener('pointerdown', e => {
   if (tool === 'cursor') {
     if (!target) return;
     const i = +target.dataset.i, d = drawings[i]; if (!d) return;
+    const now = Date.now();
+    if (d.type === 'fib' && lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; openFib(i); return; }
+    lastDown = { i, t:now };
     sel = i; $('dColor').value = d.color || drawColor;
     dragD = { i, h: target.dataset.h, x, y, orig: JSON.parse(JSON.stringify(d)), V };
     e.preventDefault(); e.stopPropagation(); changed();
@@ -587,7 +626,7 @@ ov.addEventListener('pointerdown', e => {
   }
   const pt = V.pt(x, y);
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
-  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; changed(); return; }
+  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); changed(); return; }
   pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 });
 window.addEventListener('pointermove', e => {
@@ -609,6 +648,104 @@ document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
   if (e.key === 'Escape') { sel = -1; setTool('cursor'); }
+});
+ 
+// ---------- 설정 대화상자 (지표 설정, 피보나치 설정) ----------
+const dlg = $('dlg');
+let dlgH = {};
+function dlgOpen(title, html, h) {
+  $('dlgTitle').textContent = title; $('dlgBody').innerHTML = html; dlgH = h;
+  $('dlgSaveDef').hidden = !h.saveDef;
+  if (!dlg.open) dlg.showModal();
+}
+$('dlgOk').addEventListener('click', () => { dlgH.ok && dlgH.ok(); dlgH = {}; dlg.close(); });
+$('dlgCancel').addEventListener('click', () => dlg.close());
+dlg.addEventListener('close', () => { dlgH.cancel && dlgH.cancel(); dlgH = {}; });
+$('dlgReset').addEventListener('click', () => dlgH.reset && dlgH.reset());
+$('dlgSaveDef').addEventListener('click', () => dlgH.saveDef && dlgH.saveDef());
+$('dlgBody').addEventListener('input', () => dlgH.live && dlgH.live());
+$('dlgBody').addEventListener('change', () => dlgH.live && dlgH.live());
+$('dlgBody').addEventListener('click', e => dlgH.click && dlgH.click(e));
+const num = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
+ 
+// 지표 설정: 채널 기간·색·굵기, 배경 기준 채널, SMA
+function indForm(d) {
+  return `<table class="dt"><thead><tr><th>채널</th><th>기간</th><th>상단 색</th><th>하단 색</th><th>굵기</th></tr></thead><tbody>`
+    + [0, 1, 2].map(k => `<tr><td>${k + 1}번</td>
+      <td><input type="number" min="2" max="1000" step="1" id="iP${k}" value="${d.p[k]}"></td>
+      <td><input type="color" id="iU${k}" value="${esc(d.up[k])}"></td>
+      <td><input type="color" id="iL${k}" value="${esc(d.lo[k])}"></td>
+      <td><select id="iW${k}">${[1, 2, 3, 4].map(w => `<option ${w === d.w[k] ? 'selected' : ''}>${w}</option>`).join('')}</select></td></tr>`).join('')
+    + `</tbody></table>
+    <div class="frow"><label>배경색 기준 채널 <select id="iBg">${[0, 1, 2].map(k => `<option value="${k}" ${k === d.bg ? 'selected' : ''}>${k + 1}번 (${d.p[k]})</option>`).join('')}</select></label></div>
+    <div class="frow"><label>SMA 기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
+    <label>SMA 색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label></div>
+    <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
+}
+function openInd() {
+  const before = structuredClone(S.ind);
+  const read = () => {
+    const d = S.ind;
+    for (let k = 0; k < 3; k++) {
+      d.p[k] = Math.min(1000, Math.max(2, Math.round(num($('iP' + k).value, d.p[k]))));
+      d.up[k] = $('iU' + k).value; d.lo[k] = $('iL' + k).value; d.w[k] = +$('iW' + k).value;
+    }
+    d.bg = +$('iBg').value;
+    d.smaLen = Math.min(1000, Math.max(1, Math.round(num($('iSma').value, d.smaLen))));
+    d.smaCol = $('iSmaC').value;
+    render();
+  };
+  dlgOpen('지표 설정', indForm(S.ind), {
+    live: read,
+    ok: () => { read(); save(); buildToggles(); before.done = 1; },
+    cancel: () => { if (!before.done) { S.ind = before; render(); } },
+    reset: () => { S.ind = structuredClone(IND_DEF); $('dlgBody').innerHTML = indForm(S.ind); render(); },
+  });
+}
+$('toggles').addEventListener('click', e => { if (e.target.id === 'btnInd') openInd(); });
+ 
+// 피보나치 설정: 레벨 추가·삭제·켜기/끄기·색, 가격/레벨 표시, 배경, 좌우 연장, 뒤집기
+function fibForm(F) {
+  const ck = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
+  return `<table class="dt fibt"><thead><tr><th>표시</th><th>레벨</th><th>색</th><th></th></tr></thead><tbody>`
+    + F.levels.map((l, r) => `<tr data-r="${r}">
+      <td><input type="checkbox" ${l.on ? 'checked' : ''}></td>
+      <td><input type="number" step="0.001" value="${l.v}"></td>
+      <td><input type="color" value="${esc(l.c)}"></td>
+      <td><button type="button" class="del" data-del="${r}" title="레벨 지우기">✕</button></td></tr>`).join('')
+    + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
+    <div class="frow wrap">${ck('fPrice', F.price, '가격 표시')}${ck('fLabel', F.label, '레벨 표시')}${ck('fFill', F.fill, '배경 채우기')}
+    ${ck('fExtL', F.extL, '왼쪽으로 연장')}${ck('fExtR', F.extR, '오른쪽으로 연장')}${ck('fRev', F.rev, '뒤집기 (0과 1 바꾸기)')}</div>`;
+}
+function openFib(i) {
+  const d = i == null ? null : drawings[i];
+  let F = d ? fibOf(d) : fibTemplate();
+  const before = structuredClone(F);
+  const read = () => {
+    F.levels = [...$('dlgBody').querySelectorAll('tr[data-r]')].map(tr => {
+      const [on, v, c] = tr.querySelectorAll('input');
+      return { on:on.checked, v:num(v.value, 0), c:c.value };
+    });
+    for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
+    if (d) { d.fib = F; changed(); }
+  };
+  const redraw = () => { $('dlgBody').innerHTML = fibForm(F); if (d) { d.fib = F; changed(); } };
+  let done = false;
+  dlgOpen(d ? '피보나치 설정' : '새 피보나치 기본 설정', fibForm(F), {
+    live: read,
+    click: e => {
+      const del = e.target.closest('[data-del]');
+      if (del) { read(); F.levels.splice(+del.dataset.del, 1); redraw(); }
+      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); redraw(); }
+    },
+    ok: () => { read(); done = true; if (d) saveDrawings(); else try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} },
+    cancel: () => { if (!done && d) { d.fib = before; changed(); } },
+    reset: () => { F = structuredClone(FIB_BASE); redraw(); },
+    saveDef: () => { read(); try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '새 피보나치 기본값으로 저장'; }, 1500); },
+  });
+}
+$('dSet').addEventListener('click', () => {
+  if (sel >= 0 && drawings[sel] && drawings[sel].type === 'fib') openFib(sel); else openFib(null);
 });
  
 // 브라우저 탭이 다시 보이면 소켓 상태 점검

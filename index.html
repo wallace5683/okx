@@ -51,12 +51,27 @@
     <button type="button" data-tool="trend" title="추세선: 두 점을 클릭"><svg viewBox="0 0 24 24"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg></button>
     <button type="button" data-tool="hline" title="수평선: 한 번 클릭"><svg viewBox="0 0 24 24"><path d="M2 12h20"/><circle cx="12" cy="12" r="2"/></svg></button>
     <button type="button" data-tool="fib" title="피보나치 되돌림: 시작점과 끝점을 클릭"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 9.5h18M3 12h18M3 14.5h18M3 19h18"/></svg></button>
+    <button type="button" id="dSet" title="피보나치 설정 (피보나치를 선택한 뒤, 또는 더블클릭)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
     <label class="color" title="선 색"><input type="color" id="dColor" value="#2962ff"></label>
     <button type="button" id="dDel" title="선택한 그림 지우기 (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg></button>
     <button type="button" id="dClear" title="이 종목의 그림 모두 지우기"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20"/></svg></button>
   </div>
 </main>
 <footer class="foot">데이터: OKX 공개 시세 (API 키 없음) · 그림: 왼쪽 도구 선택 후 차트 클릭, Delete로 지우기 · 가격축 위아래로 끌기: 늘이기/줄이기, 더블클릭: 자동 · 1D/1W는 UTC 기준(한국 오전 9시 시작) · 투자 판단 책임은 본인에게 있습니다</footer>
+
+<dialog id="dlg">
+  <form method="dialog" class="dlgf" onsubmit="return false">
+    <h2 id="dlgTitle">설정</h2>
+    <div id="dlgBody"></div>
+    <div class="dlgb">
+      <button type="button" id="dlgReset" class="ghost">기본값으로</button>
+      <button type="button" id="dlgSaveDef" class="ghost" hidden>새 피보나치 기본값으로 저장</button>
+      <span class="sp"></span>
+      <button type="button" id="dlgCancel" class="ghost">취소</button>
+      <button type="button" id="dlgOk" class="pri">확인</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <script src="js/app.js"></script>
