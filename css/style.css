@@ -80,9 +80,21 @@ input[type=color]{width:36px;height:28px;border:1px solid var(--line);border-rad
 .dlgb button{border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer;background:none;color:inherit}
 .dlgb .pri{background:var(--accent);border-color:var(--accent);color:#04161a;font-weight:600}
 #btnInd{border-radius:999px;padding:4px 12px;background:none;border:1px solid var(--accent);color:var(--accent);cursor:pointer}
+/* 알람 */
+.toasts{position:fixed;right:16px;bottom:40px;display:flex;flex-direction:column;gap:8px;z-index:20;max-width:min(380px,90vw)}
+.toast{padding:12px 14px;border-radius:8px;background:#1f2630;border-left:4px solid var(--up);box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer;font-size:14px}
+.toast.down{border-left-color:var(--down)}
+#dlgBody h3{font-size:14px;margin:18px 0 6px;color:var(--mute);font-weight:500}
+#dlgBody input[type=text],#dlgBody input[type=password]{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;color:inherit;width:min(300px,60vw);font:14px "IBM Plex Mono",monospace}
+.steps{margin:0;padding-left:20px;font-size:14px;line-height:1.7}
+.steps code{background:var(--bg);padding:1px 5px;border-radius:4px}
+.log{margin:0;padding-left:18px;font-size:13px;color:var(--ink)}
 .foot{color:var(--mute);font-size:12px;padding:4px 14px;border-top:1px solid var(--line)}
 @media(max-width:600px){
   .price{font-size:17px}
   #inst{width:150px}
   .foot{display:none}
 }
+/* 로그인 버튼, 텔레그램 열기 링크 */
+.gear.acct{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.golink{display:inline-block;text-decoration:none;border-style:solid;border-color:var(--accent);color:var(--accent)}

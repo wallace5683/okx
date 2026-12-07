@@ -2,24 +2,24 @@
 // 서버 없이 브라우저에서 OKX 공개 API(키 불필요)로 캔들을 받아 그립니다.
 {
 'use strict';
- 
+
 // ---------- 기본 설정 ----------
 const REST = 'https://www.okx.com';
 const WS_URL = 'wss://ws.okx.com/ws/v5/business';
 const RULER_AHEAD = 100, RULER_W = 10;           // 눈금자: 현재 봉에서 100봉 오른쪽, 폭 10봉
- 
+
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
 const TFS = [
   ['1m','1m',60e3], ['5m','5m',300e3], ['15m','15m',900e3], ['1H','1H',3600e3],
   ['4H','4H',14400e3], ['1D','1Dutc',864e5], ['1W','1Wutc',6048e5],
 ];
- 
+
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
 const C = {
   up:'#26a69a', down:'#ef5350',
   bgUp:'rgba(0,200,83,0.2)', bgDn:'rgba(213,0,0,0.2)', bgNo:'rgba(120,123,134,0.2)',
 };
- 
+
 // 지표 기본값 (설정창 '지표 설정'에서 바꿀 수 있음)
 const IND_DEF = {
   p:[12, 48, 192],                              // 돈치안 기간
@@ -29,7 +29,7 @@ const IND_DEF = {
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645',
 };
- 
+
 const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000, ind:IND_DEF,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1} };
 let S;
@@ -51,20 +51,40 @@ function togglesList() {
     ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'],
   ];
 }
-const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} };
- 
+const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} cloudSaveSettings(); };
+
+// ---------- 로그인 (Supabase, 구글) ----------
+// js/config.js에 주소와 키가 있으면 로그인 버튼이 보이고, 로그인하면 설정·그림·알람이 계정에 저장됩니다.
+const CFG = window.OKX_CONFIG || {};
+const cloudReady = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase && window.supabase.createClient);
+let sbc = null;
+try { if (cloudReady) sbc = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey); } catch (e) { console.error(e); }
+let user = null;                       // 로그인한 사용자 (없으면 null)
+const errText = e => (e && (e.message || e.error_description)) || String(e);
+let setTimer = 0;
+function cloudSaveSettings() {
+  if (!user || !sbc) return;
+  clearTimeout(setTimer);
+  const uid0 = user.id;
+  setTimer = setTimeout(async () => {
+    const data = { inst:S.inst, tf:S.tf, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate() };
+    const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
+    if (error) toast('설정 저장 실패: ' + errText(error), false);
+  }, 1500);
+}
+
 // ---------- 화면 요소 ----------
 const $ = id => document.getElementById(id);
 const chart = echarts.init($('chart'), null, { renderer:'canvas' });
 new ResizeObserver(() => chart.resize()).observe($('chart'));
- 
+
 let candles = [];      // {t,o,h,l,c,v} 오래된 것 → 최신
 let gen = 0;           // 종목/시간 바뀔 때마다 증가 (이전 요청·소켓 무시용)
 let firstDraw = true;
 let ws = null, pingTimer = null;
- 
+
 const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[3];
- 
+
 function showMsg(text, info) {
   const m = $('msg');
   if (!text) { m.hidden = true; return; }
@@ -73,7 +93,7 @@ function showMsg(text, info) {
 function setConn(state, text) {
   const el = $('qConn'); el.className = 'conn ' + state; el.querySelector('b').textContent = text;
 }
- 
+
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 $('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
@@ -83,7 +103,7 @@ function buildToggles() {
     + '<button type="button" id="btnInd" class="ghost">지표 설정</button>';
 }
 buildToggles();
- 
+
 $('tfs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   S.tf = b.dataset.tf;
@@ -108,7 +128,7 @@ $('btnPanel').addEventListener('click', () => {
   const p = $('panel'); p.hidden = !p.hidden;
   $('btnPanel').setAttribute('aria-expanded', !p.hidden);
 });
- 
+
 // ---------- OKX REST: 과거 캔들 ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getJSON(url) {
@@ -119,8 +139,8 @@ async function getJSON(url) {
   if (j.code !== '0') throw new Error(j.msg || ('오류 코드 ' + j.code));
   return j.data;
 }
-const toCandle = a => ({ t:+a[0], o:+a[1], h:+a[2], l:+a[3], c:+a[4], v:+a[5] });
- 
+const toCandle = a => ({ t:+a[0], o:+a[1], h:+a[2], l:+a[3], c:+a[4], v:+a[5], x:a[8] === '1' });   // x: 마감된 봉
+
 // candles(최근 1440봉까지, 1회 300) → 부족하면 history-candles(1회 100)로 더 과거
 async function loadHistory(inst, bar, want, myGen) {
   const map = new Map();
@@ -138,7 +158,7 @@ async function loadHistory(inst, bar, want, myGen) {
   }
   return [...map.values()].sort((a, b) => a.t - b.t).slice(-want);
 }
- 
+
 async function reload() {
   const my = ++gen;
   firstDraw = true;
@@ -169,7 +189,7 @@ async function reload() {
       : 'OKX 데이터를 가져오지 못했습니다: ' + err.message);
   }
 }
- 
+
 // ---------- OKX WebSocket: 실시간 ----------
 function closeWS() {
   clearInterval(pingTimer);
@@ -191,7 +211,7 @@ function openWS(my) {
     if (m.event === 'notice') return;
     if (m.event === 'subscribe') { setConn('on', '실시간'); return; }
     if (m.event === 'error') { setConn('off', '구독 오류'); showMsg('실시간 구독 오류: ' + m.msg); return; }
-    if (m.data) { for (const a of m.data) upsert(toCandle(a)); scheduleRender(); }
+    if (m.data) { for (const a of m.data) { const k = toCandle(a); upsert(k); checkAlerts(k); } scheduleRender(); }
   };
   sock.onclose = () => {
     if (my !== gen) return;
@@ -220,7 +240,7 @@ function scheduleRender() {
   if (renderTimer) return;
   renderTimer = setTimeout(() => { renderTimer = 0; render(); }, 250);
 }
- 
+
 // ---------- 지표 계산 (파인 스크립트와 같은 방식) ----------
 function donchian(p) {
   const n = candles.length, hh = new Array(n).fill(null), ll = new Array(n).fill(null);
@@ -259,7 +279,7 @@ function futureSeries(vals, total) {
   out[n - 1 + vals.length] = vals[vals.length - 1];
   return out;
 }
- 
+
 // ---------- 그리기 ----------
 const fmtP = v => v == null ? '-' : (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
 const pad = x => String(x).padStart(2, '0');
@@ -268,17 +288,17 @@ function fmtT(t) {
   return ms >= 864e5 ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
                      : `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
- 
+
 function render() {
   const n = candles.length; if (!n) return;
   const ms = tfInfo()[2], total = n + futureLen(), sh = S.show, last = candles[n - 1], d = I();
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
- 
+
   const dc = d.p.map(donchian);                    // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
   const s200 = sma(d.smaLen);
- 
+
   // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
   const [bh, bl] = dc[d.bg] || dc[1];
   const bg = []; let tu = false, td = false;
@@ -288,14 +308,14 @@ function render() {
     if (candles[i].l <= bl[i]) { td = true; tu = false; }
     bg.push([i, bh[i], bl[i], tu ? 1 : td ? 2 : 0]);
   }
- 
+
   // 시세 표시
   const prev = n > 1 ? candles[n - 2].c : last.o;
   const ch = (last.c - prev) / prev * 100, dir = ch >= 0 ? 'up' : 'down';
   $('qPrice').textContent = fmtP(last.c); $('qPrice').className = 'price ' + dir;
   $('qChg').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'; $('qChg').className = 'chg ' + dir;
   document.title = `${fmtP(last.c)} ${S.inst} · 돈치안`;
- 
+
   const line = (name, data, color, width, on, extra) => Object.assign({
     name, type:'line', data: on ? data : [], showSymbol:false, step:'middle', connectNulls:false,
     lineStyle:{ color, width }, itemStyle:{ color }, emphasis:{ disabled:true }, animation:false, z:3,
@@ -303,13 +323,13 @@ function render() {
   const fut = (name, vals, color, on) => line(name, on ? futureSeries(vals, total) : [], color, 1, on,
     { step:false, lineStyle:{ color, width:1, type:'dashed', opacity:0.55 }, silent:true, tooltip:{ show:false } });
   const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
- 
+
   const pr = {
     h1: projection(d.p[0], true), l1: projection(d.p[0], false),
     h2: projection(d.p[1], true), l2: projection(d.p[1], false),
     h3: projection(d.p[2], true), l3: projection(d.p[2], false),
   };
- 
+
   const series = [
     { name:'캔들', type:'candlestick', z:4, animation:false,
       data: candles.map(c => [c.o, c.c, c.l, c.h]),
@@ -341,7 +361,7 @@ function render() {
     fut('미래중간1', mid(pr.h1, pr.l1), d.up[0], sh.f1 && sh.mid),
     rulerSeries(n, last.c, sh.ruler),
   ];
- 
+
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
@@ -373,7 +393,7 @@ function render() {
   }
   render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200 };
 }
- 
+
 // 10% 눈금자: 현재가 기준 ±10%, 1% 눈금, 5% 굵은 선
 function rulerSeries(n, price, on) {
   const x0 = n - 1 + RULER_AHEAD, x1 = x0 + RULER_W;
@@ -403,7 +423,7 @@ function rulerSeries(n, price, on) {
       return { type:'group', children:kids, clipPath:{ type:'rect', shape:{ x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width + 70, height:params.coordSys.height } } };
     } };
 }
- 
+
 // ---------- 가격 축 늘이기/줄이기 (트레이딩뷰 방식) ----------
 // 가격 축 위에서 위아래로 끌기 = 늘이기/줄이기, 휠 = 확대/축소, 더블클릭 = 자동 맞춤
 // 수동 상태에서는 차트 안을 위아래로 끌면 가격도 함께 이동
@@ -460,7 +480,7 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   el.addEventListener('dblclick', e => { if (where(e) === 'axis') applyY(null); });
 }
 $('btnAutoY').addEventListener('click', () => applyY(null));
- 
+
 function tooltip(ps) {
   if (!ps || !ps.length) return '';
   const i = ps[0].dataIndex, c = candles[i], k = render.cache, d = I(), p = d.p;
@@ -475,7 +495,7 @@ function tooltip(ps) {
     + row('SMA' + d.smaLen, k.s200[i], d.smaCol)
     + row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2]) + '</div>';
 }
- 
+
 // ---------- 그리기 도구 (추세선, 수평선, 피보나치) ----------
 // 점은 {t: 시각(ms), p: 가격}으로 저장 → 확대/이동/가격축 조정, 다른 시간 단위에서도 같은 자리에 표시
 // 종목별로 브라우저에 저장 (트레이딩뷰처럼 시간 단위끼리 공유)
@@ -490,18 +510,47 @@ function fibTemplate() {
   try { const t = JSON.parse(localStorage.getItem('okxfibdef') || 'null'); if (t && Array.isArray(t.levels)) return t; } catch {}
   return structuredClone(FIB_BASE);
 }
+function setFibDef(F) { try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} cloudSaveSettings(); }
 const fibOf = d => d.fib || (d.fib = fibTemplate());
 const ov = $('draw');
 let drawings = [], sel = -1, tool = 'cursor', pending = null, dragD = null, ver = 0, lastKey = '';
 let drawColor = '#2962ff', lastDown = {};
-const dKey = () => 'okxdraw:' + S.inst;
+// 로그인 안 함: 이 브라우저에만 저장 / 로그인: 계정에 저장 (이 브라우저에는 빠른 표시용 사본)
+const dKey = (inst = S.inst) => 'okxdraw:' + (user ? user.id + ':' : '') + inst;
+const readLocal = k => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const writeLocal = () => { try { localStorage.setItem(dKey(), JSON.stringify(drawings)); } catch {} };
+let dGen = 0, dDirty = false;
+const dSaveTimers = new Map();
 function loadDrawings() {
-  try { drawings = JSON.parse(localStorage.getItem(dKey()) || '[]'); if (!Array.isArray(drawings)) drawings = []; } catch { drawings = []; }
-  sel = -1; pending = null; changed();
+  drawings = readLocal(dKey()); sel = -1; pending = null; initAlerts(); changed();
+  if (user) cloudLoadDrawings();
 }
-function saveDrawings() { try { localStorage.setItem(dKey(), JSON.stringify(drawings)); } catch {} }
+async function cloudLoadDrawings() {
+  const my = ++dGen, inst = S.inst, uid0 = user.id; dDirty = false;
+  const { data, error } = await sbc.from('drawings').select('items').eq('user_id', uid0).eq('inst', inst).maybeSingle();
+  if (my !== dGen || !user || user.id !== uid0 || inst !== S.inst) return;
+  if (error) { toast('그림 불러오기 실패: ' + errText(error), false); return; }
+  if (dDirty) { cloudSaveDrawings(); syncAlerts(); return; }          // 불러오는 사이에 그린 것은 그대로 올림
+  if (data && Array.isArray(data.items)) drawings = data.items;
+  else {                                                              // 처음 로그인: 이 브라우저의 그림을 계정으로 옮김
+    if (!drawings.length) drawings = readLocal('okxdraw:' + inst);
+    if (drawings.length) { cloudSaveDrawings(); syncAlerts(); }
+  }
+  writeLocal(); sel = -1; initAlerts(); changed(); pullServerState();
+}
+function cloudSaveDrawings() {
+  if (!user || !sbc) return;
+  const inst = S.inst, items = JSON.parse(JSON.stringify(drawings)), uid0 = user.id;
+  clearTimeout(dSaveTimers.get(inst));
+  dSaveTimers.set(inst, setTimeout(async () => {
+    dSaveTimers.delete(inst);
+    const { error } = await sbc.from('drawings').upsert({ user_id:uid0, inst, items, updated_at:new Date().toISOString() }, { onConflict:'user_id,inst' });
+    if (error) toast('그림 저장 실패: ' + errText(error), false);
+  }, 800));
+}
+function saveDrawings() { writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }
 function changed() { ver++; drawRefresh(); }
- 
+
 // 시각 ↔ 봉 위치(소수 가능)
 function tToIdx(t) {
   const n = candles.length, ms = tfInfo()[2];
@@ -532,7 +581,9 @@ function view() {
 }
 function evXY(e) { const b = ov.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
 const esc = c => String(c).replace(/[^#0-9a-fA-F]/g, '');
- 
+
+// 알람이 켜진 선 옆에 작은 종 표시
+const bellSVG = (x, y, col) => `<g transform="translate(${x},${y})"><rect width="16" height="16" rx="4" fill="#0e1116" stroke="${col}"/><path d="M8 3.5c-2 0-3 1.4-3 3.2V9l-1 1.6h8L11 9V6.7c0-1.8-1-3.2-3-3.2zM6.8 12a1.2 1.2 0 0 0 2.4 0" fill="none" stroke="#ffd54f" stroke-width="1.2"/></g>`;
 function shapeSVG(d, i, V, preview) {
   const col = esc(d.color || '#2962ff'), on = i === sel, g = V.g, R = g.x + g.width;
   let out = '';
@@ -542,13 +593,17 @@ function shapeSVG(d, i, V, preview) {
     out += `<line x1="${g.x}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
     out += `<rect x="${R + 1}" y="${y - 9}" width="66" height="18" rx="3" fill="${col}"/><text x="${R + 5}" y="${y + 4}" fill="#fff">${fmtP(d.p)}</text>`;
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${g.x}" y1="${y}" x2="${R}" y2="${y}"/>`;
+    if (d.alert && d.alert.on) out += bellSVG(R - 24, y - 20, col);
     out += handle((g.x + R) / 2, y, 0);
     return out;
   }
   const x1 = V.X(d.a.t), y1 = V.Y(d.a.p), x2 = V.X(d.b.t), y2 = V.Y(d.b.p);
   if (d.type === 'trend') {
-    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${on?2:1.5}"/>`;
-    if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    let ex = x2, ey = y2;
+    if (d.extR && x2 !== x1) { ex = x2 > x1 ? R : g.x; ey = y2 + (y2 - y1) / (x2 - x1) * (ex - x2); }   // 오른쪽(끝점 방향)으로 연장
+    out += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${on?2:1.5}"/>`;
+    if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}"/>`;
+    if (d.alert && d.alert.on) out += bellSVG(x2 + 8, y2 - 18, col);
   } else if (d.type === 'fib') {
     const F = fibOf(d);
     const lv = F.levels.filter(l => l.on && isFinite(l.v)).sort((m, n) => m.v - n.v);
@@ -586,7 +641,7 @@ function drawRefresh() {
   ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>`;
 }
 chart.on('rendered', drawRefresh);
- 
+
 function setTool(t) {
   tool = t; pending = null;
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t);
@@ -607,7 +662,7 @@ $('dClear').addEventListener('click', () => {
   clearTimeout(clearArm); clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기';
   drawings = []; sel = -1; saveDrawings(); changed();
 });
- 
+
 ov.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const V = view(); if (!V) return;
@@ -617,7 +672,7 @@ ov.addEventListener('pointerdown', e => {
     if (!target) return;
     const i = +target.dataset.i, d = drawings[i]; if (!d) return;
     const now = Date.now();
-    if (d.type === 'fib' && lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; openFib(i); return; }
+    if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else openAlert(i); return; }
     lastDown = { i, t:now };
     sel = i; $('dColor').value = d.color || drawColor;
     dragD = { i, h: target.dataset.h, x, y, orig: JSON.parse(JSON.stringify(d)), V };
@@ -649,25 +704,25 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
   if (e.key === 'Escape') { sel = -1; setTool('cursor'); }
 });
- 
+
 // ---------- 설정 대화상자 (지표 설정, 피보나치 설정) ----------
 const dlg = $('dlg');
 let dlgH = {};
 function dlgOpen(title, html, h) {
   $('dlgTitle').textContent = title; $('dlgBody').innerHTML = html; dlgH = h;
-  $('dlgSaveDef').hidden = !h.saveDef;
+  $('dlgSaveDef').hidden = !h.saveDef; $('dlgReset').hidden = !h.reset;
   if (!dlg.open) dlg.showModal();
 }
 $('dlgOk').addEventListener('click', () => { dlgH.ok && dlgH.ok(); dlgH = {}; dlg.close(); });
 $('dlgCancel').addEventListener('click', () => dlg.close());
-dlg.addEventListener('close', () => { dlgH.cancel && dlgH.cancel(); dlgH = {}; });
+dlg.addEventListener('close', () => { if (dlg.open) return; dlgH.cancel && dlgH.cancel(); dlgH = {}; });   // 늦게 온 닫힘 신호가 새 창을 건드리지 않게
 $('dlgReset').addEventListener('click', () => dlgH.reset && dlgH.reset());
 $('dlgSaveDef').addEventListener('click', () => dlgH.saveDef && dlgH.saveDef());
 $('dlgBody').addEventListener('input', () => dlgH.live && dlgH.live());
 $('dlgBody').addEventListener('change', () => dlgH.live && dlgH.live());
 $('dlgBody').addEventListener('click', e => dlgH.click && dlgH.click(e));
 const num = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
- 
+
 // 지표 설정: 채널 기간·색·굵기, 배경 기준 채널, SMA
 function indForm(d) {
   return `<table class="dt"><thead><tr><th>채널</th><th>기간</th><th>상단 색</th><th>하단 색</th><th>굵기</th></tr></thead><tbody>`
@@ -703,7 +758,7 @@ function openInd() {
   });
 }
 $('toggles').addEventListener('click', e => { if (e.target.id === 'btnInd') openInd(); });
- 
+
 // 피보나치 설정: 레벨 추가·삭제·켜기/끄기·색, 가격/레벨 표시, 배경, 좌우 연장, 뒤집기
 function fibForm(F) {
   const ck = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
@@ -738,21 +793,398 @@ function openFib(i) {
       if (del) { read(); F.levels.splice(+del.dataset.del, 1); redraw(); }
       if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); redraw(); }
     },
-    ok: () => { read(); done = true; if (d) saveDrawings(); else try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} },
+    ok: () => { read(); done = true; if (d) saveDrawings(); else setFibDef(F); },
     cancel: () => { if (!done && d) { d.fib = before; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
-    saveDef: () => { read(); try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '새 피보나치 기본값으로 저장'; }, 1500); },
+    saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '새 피보나치 기본값으로 저장'; }, 1500); },
   });
 }
 $('dSet').addEventListener('click', () => {
   if (sel >= 0 && drawings[sel] && drawings[sel].type === 'fib') openFib(sel); else openFib(null);
 });
- 
+
+// ---------- 알람 (추세선·수평선 이탈 → 화면 알림 + 텔레그램) ----------
+// 로그인함: 서버가 1분마다 검사해 각자 연결한 텔레그램으로 보냄 (페이지를 닫아도 동작)
+// 로그인 안 함: 이 페이지가 열려 있는 동안만, 이 브라우저에 넣은 봇으로 보냄
+const escH = t => String(t).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const TG = () => { try { return JSON.parse(localStorage.getItem('okxtg') || '{}'); } catch { return {}; } };
+const tgOn = () => { const t = TG(); return !!(t.token && t.chat); };
+const ALERT_DEF = { on:true, dir:'any', basis:'price', repeat:'once', memo:'' };
+let tgLink = null;                 // 로그인 사용자의 텔레그램 연결 {linked, name}
+const firedOnce = new Set();       // 로그인 상태에서 이미 화면에 띄운 '한 번만' 알람 (서버가 끄면 반영)
+const syncTimers = new Map();
+let syncMsg = '';
+
+// 이 종목의 알람선 전체를 계정(서버)에 저장 → 서버가 1분마다 검사
+function syncAlerts() {
+  if (!user || !sbc) return;
+  const inst = S.inst, uid0 = user.id, T = v => v == null ? null : Math.round(v);
+  const rows = drawings.filter(d => d.alert && d.id && (d.type === 'trend' || d.type === 'hline')).map(d => ({
+    user_id:uid0, id:d.id, inst, kind:d.type,
+    a_t:d.a ? T(d.a.t) : null, a_p:d.a ? d.a.p : null, b_t:d.b ? T(d.b.t) : null, b_p:d.b ? d.b.p : null,
+    p:d.type === 'hline' ? d.p : null, ext_r:!!d.extR,
+    dir:['up', 'down'].includes(d.alert.dir) ? d.alert.dir : 'any', basis:d.alert.basis === 'close' ? 'close' : 'price',
+    tf:d.alert.tf || null, repeat:d.alert.repeat === 'every' ? 'every' : 'once',
+    memo:String(d.alert.memo || '').slice(0, 80), enabled:!!d.alert.on }));
+  clearTimeout(syncTimers.get(inst));
+  syncTimers.set(inst, setTimeout(async () => {
+    syncTimers.delete(inst);
+    try {
+      const { data:old, error:e1 } = await sbc.from('alert_lines').select('id').eq('user_id', uid0).eq('inst', inst);
+      if (e1) throw e1;
+      const keep = new Set(rows.map(r => r.id));
+      const gone = (old || []).map(o => o.id).filter(id => !keep.has(id));
+      if (gone.length) { const { error } = await sbc.from('alert_lines').delete().eq('user_id', uid0).eq('inst', inst).in('id', gone); if (error) throw error; }
+      if (rows.length) { const { error } = await sbc.from('alert_lines').upsert(rows, { onConflict:'user_id,id' }); if (error) throw error; }
+      syncMsg = '알람이 서버에 저장됨 ' + nowText();
+    } catch (e) { syncMsg = '서버 저장 실패: ' + errText(e); toast('서버 알람 저장 실패: ' + errText(e), false); }
+  }, 1000));
+}
+// 서버가 이미 울리고 끈 '한 번만' 알람을 페이지에도 반영
+async function pullServerState() {
+  if (!user || !sbc) return;
+  const inst = S.inst;
+  const { data, error } = await sbc.from('alert_lines').select('id, enabled').eq('user_id', user.id).eq('inst', inst);
+  if (error || inst !== S.inst || !data) return;
+  let ch = false;
+  for (const l of data) {
+    const d = drawings.find(x => x.id === l.id);
+    if (d && d.alert && d.alert.on !== l.enabled) { d.alert.on = l.enabled; ch = true; }
+  }
+  if (ch) { writeLocal(); cloudSaveDrawings(); initAlerts(); changed(); }
+}
+setInterval(() => { if (user && !document.hidden) pullServerState(); }, 60000);
+
+const aState = new Map();          // 선마다 직전에 가격이 선의 위(1)/아래(-1) 어느 쪽이었는지
+const aLast = new Map();           // '매번' 알람의 마지막 발송 시각 (1분 간격)
+let alertLog = []; try { alertLog = JSON.parse(localStorage.getItem('okxalertlog') || '[]'); } catch {}
+
+function lineAt(d, t) {            // 시각 t에서 선의 가격 (없으면 null)
+  if (d.type === 'hline') return d.p;
+  if (d.type !== 'trend') return null;
+  const ia = tToIdx(d.a.t), ib = tToIdx(d.b.t), it = tToIdx(t);
+  if (ia === ib) return null;
+  const lo = Math.min(ia, ib), hi = Math.max(ia, ib);
+  if (it < lo) return null;
+  if (it > hi && !d.extR) return null;            // 연장하지 않은 추세선은 끝점 이후 감시 안 함
+  return d.a.p + (d.b.p - d.a.p) * (it - ia) / (ib - ia);
+}
+const sideOf = (p, l) => p > l ? 1 : p < l ? -1 : 0;
+const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+function initAlerts() {
+  aState.clear();
+  const n = candles.length; if (!n) return;
+  for (const d of drawings) {
+    if (!d.alert || !d.alert.on) continue;
+    d.id = d.id || newId();
+    const k = d.alert.basis === 'close' ? candles[n - 2] : candles[n - 1];   // 마지막 마감 봉 / 현재가
+    if (!k) continue;
+    const l = lineAt(d, k.t); if (l == null) continue;
+    const s = sideOf(k.c, l); if (s) aState.set(d.id, s);
+  }
+}
+function checkAlerts(k) {
+  for (const d of drawings) {
+    const A = d.alert; if (!A || !A.on || !d.id) continue;
+    if (user && firedOnce.has(d.id)) continue;
+    if (A.basis === 'close' && (!k.x || A.tf !== S.tf)) continue;
+    const l = lineAt(d, k.t); if (l == null) continue;
+    const s = sideOf(k.c, l); if (!s) continue;
+    const prev = aState.get(d.id); aState.set(d.id, s);
+    if (prev === undefined || prev === s) continue;
+    const up = s > prev;
+    if ((A.dir === 'up' && !up) || (A.dir === 'down' && up)) continue;
+    if (A.repeat === 'every' && Date.now() - (aLast.get(d.id) || 0) < 60000) continue;
+    aLast.set(d.id, Date.now());
+    fireAlert(d, up, k.c, l, k);
+    if (A.repeat !== 'every') {
+      if (user) { firedOnce.add(d.id); setTimeout(pullServerState, 90000); }   // 끄는 건 서버가 (텔레그램 발송 뒤)
+      else { A.on = false; writeLocal(); changed(); }
+    }
+  }
+}
+const pad2 = x => String(x).padStart(2, '0');
+function nowText() { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+async function fireAlert(d, up, price, line, k) {
+  const what = d.type === 'hline' ? '수평선' : '추세선';
+  const title = `${S.inst} ${S.tf} ${what} ${up ? '위로 돌파' : '아래로 이탈'}`;
+  const text = `[OKX 알람] ${title}\n가격 ${fmtP(price)} / 선 ${fmtP(line)}\n기준 ${d.alert.basis === 'close' ? S.tf + ' 봉 마감' : '실시간 가격'}`
+    + (d.alert.memo ? `\n메모: ${d.alert.memo}` : '') + `\n시각 ${nowText()}`;
+  toast(title + ` · ${fmtP(price)}`, up);
+  beep();
+  let res;
+  if (user) res = tgLink && tgLink.linked ? '서버가 텔레그램 발송 (1분 안에)' : '텔레그램 미연결';
+  else res = tgOn() ? await tgSend(text) : '텔레그램 연결 안 됨';
+  alertLog.unshift({ t:nowText(), title, price:fmtP(price), res });
+  alertLog = alertLog.slice(0, 30);
+  try { localStorage.setItem('okxalertlog', JSON.stringify(alertLog)); } catch {}
+}
+async function tgSend(text, cfg) {
+  const t = cfg || TG(); if (!t.token || !t.chat) return '텔레그램 연결 안 됨';
+  const url = `https://api.telegram.org/bot${encodeURIComponent(t.token).replace(/%3A/gi, ':')}/sendMessage`;
+  const body = new URLSearchParams({ chat_id:t.chat, text });
+  try {
+    const r = await fetch(url, { method:'POST', body }); const j = await r.json();
+    return j.ok ? '텔레그램 보냄' : '텔레그램 오류: ' + (j.description || r.status);
+  } catch {
+    try { await fetch(url, { method:'POST', body, mode:'no-cors' }); return '텔레그램 보냄 (확인 불가)'; }
+    catch { return '텔레그램 연결 실패 (인터넷 확인)'; }
+  }
+}
+function toast(msg, up) {
+  const el = document.createElement('div'); el.className = 'toast ' + (up ? 'up' : 'down'); el.textContent = msg;
+  $('toasts').appendChild(el); setTimeout(() => el.remove(), 15000);
+  el.addEventListener('click', () => el.remove());
+}
+let actx = null;
+function beep() {
+  try {
+    actx = actx || new AudioContext();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + 0.35);
+  } catch {}
+}
+
+// 선 하나의 알람 설정
+function tgStatusText() {
+  if (user) return tgLink && tgLink.linked ? `서버가 내 텔레그램(${escH(tgLink.name || '연결됨')})으로 보냄` : '연결 안 됨 (설정 ▾ → "알람·텔레그램"에서 연결)';
+  return tgOn() ? '이 브라우저에서 보냄' : '연결 안 됨 (설정 ▾ → "알람·텔레그램"에서 연결)';
+}
+function alertForm(d, A) {
+  const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const now = candles.length ? lineAt(d, candles[candles.length - 1].t) : null;
+  return `<div class="frow"><label class="ck"><input type="checkbox" id="aOn" ${A.on ? 'checked' : ''}> 알람 켜기</label></div>
+    <div class="frow"><label>조건 ${sel('aDir', [['any','어느 쪽이든 선을 벗어나면'],['up','위로 뚫고 올라가면'],['down','아래로 뚫고 내려가면']], A.dir)}</label></div>
+    <div class="frow"><label>기준 ${sel('aBasis', [['price','실시간 가격 (바로 알림)'],['close', S.tf + ' 봉 마감 가격 (가짜 돌파 줄이기)']], A.basis === 'close' ? 'close' : 'price')}</label></div>
+    <div class="frow"><label>반복 ${sel('aRep', [['once','한 번만 (울리면 꺼짐)'],['every','매번 (1분 간격)']], A.repeat)}</label></div>
+    ${d.type === 'trend' ? `<div class="frow"><label class="ck"><input type="checkbox" id="aExt" ${d.extR || !d.alert ? 'checked' : ''}> 추세선을 오른쪽으로 연장 (끝점 이후에도 감시)</label></div>` : ''}
+    <div class="frow"><label>메모 <input type="text" id="aMemo" maxlength="80" value="${escH(A.memo || '')}" placeholder="예: 48채널 하단 지지선"></label></div>
+    <p class="hint">지금 선 위치: ${now == null ? '(선 범위 밖)' : fmtP(now)} · 텔레그램: ${tgStatusText()}<br>
+    ${user ? '로그인되어 있어 페이지를 닫아도 서버가 1분마다 검사합니다.'
+      : '로그인하지 않아 이 페이지가 열려 있는 동안만 감시합니다.' + (sbc ? ' 위쪽 "로그인"을 하면 페이지를 닫아도 서버가 검사해요.' : '')}</p>`;
+}
+function openAlert(i) {
+  const d = drawings[i]; if (!d || (d.type !== 'trend' && d.type !== 'hline')) return;
+  const A = Object.assign({}, ALERT_DEF, d.alert || {});
+  dlgOpen((d.type === 'trend' ? '추세선' : '수평선') + ' 알람', alertForm(d, A), {
+    ok: () => {
+      d.id = d.id || newId();
+      d.alert = { on:$('aOn').checked, dir:$('aDir').value, basis:$('aBasis').value, repeat:$('aRep').value,
+        memo:$('aMemo').value.slice(0, 80), tf:S.tf };
+      if (d.type === 'trend') d.extR = $('aExt').checked;
+      firedOnce.delete(d.id);
+      saveDrawings(); changed();
+    },
+  });
+}
+
+// ---------- 로그인 / 로그아웃 ----------
+async function login() {
+  if (!sbc) return;
+  const { error } = await sbc.auth.signInWithOAuth({ provider:'google', options:{ redirectTo:location.origin + location.pathname } });
+  if (error) toast('로그인 실패: ' + errText(error), false);
+}
+function updateWho() {
+  const b = $('btnLogin'); if (!b) return;
+  b.hidden = !sbc;
+  if (!user) { b.textContent = '로그인'; b.title = '구글 계정으로 로그인 (그림·설정·알람을 계정에 저장)'; return; }
+  const name = (user.user_metadata && (user.user_metadata.name || user.user_metadata.full_name)) || user.email || '내 계정';
+  b.textContent = name.length > 14 ? name.slice(0, 13) + '…' : name; b.title = (user.email || '') + ' 로그인됨';
+}
+function applyUiFromS() {
+  $('inst').value = S.inst; $('bars').value = String(S.bars);
+  for (const x of $('tfs').children) x.setAttribute('aria-pressed', x.dataset.tf === S.tf);
+}
+async function cloudLoadSettings() {
+  const { data, error } = await sbc.from('user_settings').select('data').eq('user_id', user.id).maybeSingle();
+  if (error) { toast('설정 불러오기 실패: ' + errText(error), false); return; }
+  const v = data && data.data;
+  if (v && Object.keys(v).length) {
+    if (v.inst) S.inst = v.inst;
+    if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
+    if (v.bars) S.bars = +v.bars;
+    if (v.show) S.show = Object.assign({}, DEF.show, v.show);
+    if (v.ind) S.ind = Object.assign(structuredClone(IND_DEF), v.ind);
+    if (v.fibdef && Array.isArray(v.fibdef.levels)) try { localStorage.setItem('okxfibdef', JSON.stringify(v.fibdef)); } catch {}
+    try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {}
+  } else cloudSaveSettings();                 // 처음 로그인: 지금 설정을 계정에 올림
+}
+async function refreshTgLink() {
+  if (!user) { tgLink = null; return; }
+  const { data } = await sbc.from('tg_links').select('chat_id, tg_name').eq('user_id', user.id).maybeSingle();
+  tgLink = { linked:!!(data && data.chat_id), name:(data && data.tg_name) || '' };
+}
+async function onUser() {
+  updateWho(); tgLink = null; firedOnce.clear();
+  if (user) {
+    const before = [S.inst, S.tf, S.bars].join('|');
+    await cloudLoadSettings();
+    if (!user) return;
+    refreshTgLink();
+    applyUiFromS(); buildToggles();
+    if ([S.inst, S.tf, S.bars].join('|') !== before) { reload(); return; }
+    if (candles.length) render();
+  }
+  if (candles.length) loadDrawings();          // 아직 불러오는 중이면 reload가 끝나고 불러옴
+}
+if (sbc) {
+  sbc.auth.onAuthStateChange((ev, session) => {
+    const nu = session ? session.user : null;
+    if ((nu && nu.id) === (user && user.id)) { user = nu; return; }
+    user = nu; setTimeout(onUser, 0);         // 이 안에서 바로 Supabase를 부르면 멈출 수 있어 한 박자 뒤에
+  });
+}
+async function fnCall(action) {             // 서버 함수 호출 (로그인 토큰이 자동으로 붙음)
+  const { data, error } = await sbc.functions.invoke(CFG.functionName || 'okx-alerts', { body:{ action } });
+  if (error) {
+    let m = errText(error);
+    try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch {}
+    throw new Error(m);
+  }
+  return data;
+}
+const randCode = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[x % 56]).join(''); };
+
+// 알람·텔레그램 창: 로그인·텔레그램 연결, 알람 목록, 최근 알람
+function tgForm() {
+  const t = TG();
+  const list = drawings.map((d, i) => d.alert ? `<tr><td>${d.type === 'trend' ? '추세선' : '수평선'}</td>
+      <td>${{ any:'벗어나면', up:'위로 돌파', down:'아래로 이탈' }[d.alert.dir] || ''}${d.alert.basis === 'close' ? ' · ' + escH(d.alert.tf || '') + ' 마감' : ''}</td>
+      <td>${escH(d.alert.memo || '')}</td>
+      <td><label class="ck"><input type="checkbox" data-aon="${i}" ${d.alert.on ? 'checked' : ''}> 켜짐</label></td>
+      <td><button type="button" class="del" data-adel="${i}" title="알람 지우기">✕</button></td></tr>` : '').join('');
+  const log = alertLog.slice(0, 10).map(a => `<li>${escH(a.t)} · ${escH(a.title)} · ${escH(a.price)} · ${escH(a.res)}</li>`).join('');
+  let acct;
+  if (!sbc) acct = `<h3>로그인·서버 알람</h3><p class="hint">아직 서버가 설정되지 않았어요. js/config.js에 Supabase 주소와 키를 넣으면 로그인과 서버 알람(페이지를 닫아도 텔레그램)이 켜집니다.</p>`;
+  else if (!user) acct = `<h3>로그인·서버 알람</h3>
+    <p class="hint">로그인하면 그림·설정·알람이 내 계정에 저장되어 PC와 휴대폰에서 같이 보이고, 페이지를 닫아도 서버가 1분마다 검사해서 내 텔레그램으로 보내요.</p>
+    <div class="frow"><button type="button" class="add" id="uLogin">구글로 로그인</button></div>`;
+  else acct = `<h3>내 텔레그램 · ${escH(user.email || '')}</h3>
+    <p class="hint" id="sMsg">${tgLink && tgLink.linked ? '연결됨: ' + escH(tgLink.name || '텔레그램') + ' · 알람은 서버가 1분마다 검사해서 여기로 보내요.' : '아직 연결 안 됨. "텔레그램 연결"을 누른 뒤 나오는 링크로 텔레그램을 열고 시작(START)을 눌러 주세요.'}</p>
+    <div class="frow wrap"><button type="button" class="add" id="sLink">${tgLink && tgLink.linked ? '다른 텔레그램으로 다시 연결' : '텔레그램 연결'}</button>
+      <span id="sGo"></span>
+      <button type="button" class="add" id="sTest">테스트 보내기</button>
+      <button type="button" class="add" id="sPing">서버 연결 확인</button>
+      ${tgLink && tgLink.linked ? '<button type="button" class="add" id="sUnlink">연결 끊기</button>' : ''}</div>
+    <p class="hint">${escH(syncMsg)}</p>`;
+  const guestTg = user ? '' : `<h3>브라우저 텔레그램 · 로그인 없이 쓸 때 (이 페이지가 열려 있을 때만)</h3>
+    <ol class="steps">
+      <li>텔레그램에서 <b>@BotFather</b>에게 <code>/newbot</code>을 보내 봇을 만들고, 받은 토큰을 아래에 붙여 넣어요.</li>
+      <li>만든 봇과 대화를 열어 아무 말이나 한 번 보낸 뒤 "채팅 ID 찾기"를 눌러요.</li>
+      <li>"테스트 보내기"로 메시지가 오는지 확인하고 확인을 눌러요.</li></ol>
+    <div class="frow"><label>봇 토큰 <input type="password" id="tTok" autocomplete="off" spellcheck="false" value="${escH(t.token || '')}" placeholder="123456:ABC..."></label></div>
+    <div class="frow"><label>채팅 ID <input type="text" id="tChat" spellcheck="false" value="${escH(t.chat || '')}"></label>
+      <button type="button" class="add" id="tFind">채팅 ID 찾기</button><button type="button" class="add" id="tTest">테스트 보내기</button></div>
+    <p class="hint" id="tMsg">토큰은 이 브라우저에만 저장되고 GitHub에는 올라가지 않아요.</p>`;
+  return acct + guestTg + `
+    <h3>${escH(S.inst)} 알람</h3>
+    ${list ? `<table class="dt">${list}</table>` : '<p class="hint">아직 알람이 없어요. 추세선이나 수평선을 더블클릭하거나, 선택한 뒤 왼쪽 종 버튼을 눌러 만들어요.</p>'}
+    <h3>${user ? '최근 알람 (서버)' : '최근 알람 (이 브라우저)'}</h3>
+    <div id="logBox">${user ? '<p class="hint">불러오는 중…</p>' : log ? `<ul class="log">${log}</ul>` : '<p class="hint">아직 울린 알람이 없어요.</p>'}</div>`;
+}
+let linkWait = 0;
+function openTg() {
+  const tok = () => $('tTok') ? { token:$('tTok').value.trim(), chat:$('tChat').value.trim() } : TG();
+  const msg = t => { if ($('tMsg')) $('tMsg').textContent = t; };
+  const smsg = t => { if ($('sMsg')) $('sMsg').textContent = t; };
+  const loadLog = async () => {
+    if (!user) return;
+    const { data, error } = await sbc.from('alert_log').select('at, inst, msg, result').eq('user_id', user.id).order('id', { ascending:false }).limit(10);
+    if (!$('logBox')) return;
+    $('logBox').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
+      : data.length ? `<ul class="log">${data.map(a => `<li>${escH(new Date(a.at).toLocaleString('ko-KR', { hour12:false }))} · ${escH(a.msg)} · ${escH(a.result)}</li>`).join('')}</ul>`
+      : '<p class="hint">아직 서버가 보낸 알람이 없어요.</p>';
+  };
+  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); };
+  const waitLink = () => {                      // 텔레그램에서 시작을 누를 때까지 4초마다 확인 (최대 3분)
+    const my = ++linkWait, until = Date.now() + 180000;
+    const tick = async () => {
+      if (my !== linkWait || !dlg.open || !user) return;
+      try {
+        const j = await fnCall('tglink');
+        if (j.linked) { tgLink = { linked:true, name:j.name }; redraw(); smsg('✅ 연결됐어요: ' + (j.name || '텔레그램') + '. 텔레그램에도 확인 메시지가 갔어요.'); return; }
+      } catch (e) { smsg('확인 중 오류: ' + e.message); }
+      if (Date.now() < until) setTimeout(tick, 4000); else smsg('아직 연결되지 않았어요. 텔레그램에서 시작(START)을 눌렀는지 확인하고 다시 "텔레그램 연결"을 눌러 주세요.');
+    };
+    setTimeout(tick, 4000);
+  };
+  dlgOpen('알람·텔레그램', tgForm(), {
+    ok: () => { if (!user && $('tTok')) try { localStorage.setItem('okxtg', JSON.stringify(tok())); } catch {} },
+    cancel: () => { linkWait++; },
+    click: async e => {
+      const id = e.target.id;
+      if (e.target.dataset.adel) { const d = drawings[+e.target.dataset.adel]; if (d) { delete d.alert; saveDrawings(); changed(); redraw(); } return; }
+      if (id === 'uLogin') login();
+      if (id === 'sLink') {
+        if (!CFG.telegramBot) { smsg('js/config.js의 telegramBot에 봇 아이디를 먼저 넣어 주세요.'); return; }
+        smsg('연결 코드 만드는 중…');
+        const code = randCode();
+        const { error } = await sbc.from('tg_links').upsert({ user_id:user.id, code }, { onConflict:'user_id' });
+        if (error) { smsg('실패: ' + errText(error)); return; }
+        const url = `https://t.me/${encodeURIComponent(String(CFG.telegramBot).replace(/^@/, ''))}?start=${code}`;
+        $('sGo').innerHTML = `<a class="add golink" href="${url}" target="_blank" rel="noopener">텔레그램 열기 ↗</a>`;
+        smsg('"텔레그램 열기"를 누르고, 텔레그램에서 시작(START)을 눌러 주세요. 연결되면 여기에 표시돼요. (15분 안에)');
+        waitLink();
+      }
+      if (id === 'sTest') { smsg('보내는 중…'); try { const j = await fnCall('test'); smsg('서버 → 텔레그램: ' + j.result); } catch (err) { smsg('실패: ' + err.message); } }
+      if (id === 'sPing') {
+        smsg('확인 중…');
+        try { const j = await fnCall('ping');
+          smsg(`서버 연결됨 · 켜진 알람 ${j.lines}개 · 봇 ${j.bot ? '설정됨' : 'TELEGRAM_TOKEN 없음'} · 내 텔레그램 ${j.linked ? '연결됨 ' + (j.name || '') : '미연결'} · OKX 시세 ${j.okx ? '정상' : '접속 실패'}`); }
+        catch (err) { smsg('서버 연결 실패: ' + err.message); }
+      }
+      if (id === 'sUnlink') {
+        const { error } = await sbc.from('tg_links').delete().eq('user_id', user.id);
+        if (error) { smsg('실패: ' + errText(error)); return; }
+        tgLink = { linked:false, name:'' }; redraw(); smsg('연결을 끊었어요.');
+      }
+      if (id === 'tTest') { msg('보내는 중…'); msg(await tgSend('[OKX 알람] 테스트 메시지입니다. ' + nowText(), tok())); }
+      if (id === 'tFind') {
+        const c = tok(); if (!c.token) { msg('먼저 봇 토큰을 넣어 주세요.'); return; }
+        msg('찾는 중…');
+        try {
+          const r = await fetch(`https://api.telegram.org/bot${c.token}/getUpdates`); const j = await r.json();
+          if (!j.ok) { msg('오류: ' + (j.description || r.status)); return; }
+          const u = j.result.reverse().find(x => (x.message || x.channel_post || x.my_chat_member));
+          const chat = u && (u.message || u.channel_post || u.my_chat_member).chat;
+          if (!chat) { msg('봇에게 온 메시지가 없어요. 텔레그램에서 봇에게 아무 말이나 보낸 뒤 다시 눌러 주세요.'); return; }
+          $('tChat').value = chat.id; msg('채팅 ID를 찾았어요: ' + chat.id + ' (' + (chat.first_name || chat.title || '') + ')');
+        } catch { msg('텔레그램에 접속하지 못했어요. 브라우저 주소창에 https://api.telegram.org/bot<토큰>/getUpdates 를 열어 "chat":{"id": 뒤의 숫자를 넣어도 돼요.'); }
+      }
+    },
+    live: () => {
+      for (const c of $('dlgBody').querySelectorAll('[data-aon]')) {
+        const d = drawings[+c.dataset.aon];
+        if (d && d.alert && d.alert.on !== c.checked) { d.alert.on = c.checked; if (c.checked) firedOnce.delete(d.id); saveDrawings(); changed(); }
+      }
+    },
+  });
+  loadLog();
+  if (user) refreshTgLink().then(() => { if (dlg.open && $('sGo') && !$('sGo').innerHTML && $('sMsg').textContent.indexOf('…') < 0) redraw(); });
+}
+// 계정 버튼: 로그인 안 했으면 구글 로그인, 했으면 계정 창
+$('btnLogin').addEventListener('click', () => {
+  if (!user) { login(); return; }
+  dlgOpen('내 계정', `<p>${escH(user.email || '')} 로 로그인되어 있어요.</p>
+    <p class="hint">그림·지표 설정·알람이 이 계정에 저장되어 다른 PC나 휴대폰에서 로그인해도 같이 보여요.
+    텔레그램 알람: ${tgStatusText()}</p>
+    <div class="frow"><button type="button" class="add" id="uOut">로그아웃</button></div>`, {
+    click: async e => { if (e.target.id === 'uOut') { await sbc.auth.signOut(); dlg.close(); } },
+  });
+});
+updateWho();
+
+$('dAlert').addEventListener('click', () => {
+  const d = drawings[sel];
+  if (d && (d.type === 'trend' || d.type === 'hline')) openAlert(sel); else openTg();
+});
+$('btnTg').addEventListener('click', openTg);
+
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && candles.length && (!ws || ws.readyState > 1)) openWS(gen);
 });
- 
+
 reload();
 }
- 

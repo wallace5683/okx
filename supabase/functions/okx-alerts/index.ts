@@ -1,0 +1,208 @@
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용
+// - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
+//   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
+// - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
+// 필요한 Secrets: TELEGRAM_TOKEN, ALERT_KEY  (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY는 자동으로 있음)
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+const KEY = Deno.env.get("ALERT_KEY") ?? "";
+const TG_TOKEN = Deno.env.get("TELEGRAM_TOKEN") ?? "";
+const OKX = "https://www.okx.com";
+const BAR: Record<string, string> = { "1m": "1m", "5m": "5m", "15m": "15m", "1H": "1H", "4H": "4H", "1D": "1Dutc", "1W": "1Wutc" };
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-okx-key",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+type Row = {
+  user_id: string; id: string; inst: string; kind: string; a_t: number | null; a_p: number | null;
+  b_t: number | null; b_p: number | null; p: number | null; ext_r: boolean; dir: string; basis: string;
+  tf: string | null; repeat: string; memo: string; enabled: boolean;
+  last_side: number | null; last_bar: number | null; last_fired: string | null;
+};
+
+const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
+const kst = () => new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false });
+
+// ---------- 텔레그램 ----------
+async function tgApi(method: string, body: unknown) {
+  const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  return await r.json();
+}
+async function tgSend(chat: number | string | null | undefined, text: string): Promise<string> {
+  if (!TG_TOKEN) return "서버에 TELEGRAM_TOKEN 없음";
+  if (!chat) return "텔레그램 미연결";
+  try {
+    const j = await tgApi("sendMessage", { chat_id: chat, text });
+    return j.ok ? "보냄" : "오류: " + (j.description ?? "");
+  } catch (e) { return "실패: " + String(e); }
+}
+// 봇에게 온 메시지 처리: "/start 코드" → 그 코드를 만든 사용자와 이 채팅을 연결, "/stop" → 연결 끊기
+async function pollTelegram(): Promise<number> {
+  if (!TG_TOKEN) return 0;
+  const { data: st } = await sb.from("app_state").select("v").eq("k", "tg_offset").maybeSingle();
+  const offset = st ? Number(st.v) : 0;
+  const j = await tgApi("getUpdates", { offset, timeout: 0, allowed_updates: ["message"] });
+  if (!j.ok) return 0;
+  let next = offset, linked = 0;
+  for (const u of j.result ?? []) {
+    next = Math.max(next, u.update_id + 1);
+    const m = u.message;
+    if (!m?.text || m.chat?.type !== "private") continue;
+    const t = String(m.text).trim();
+    const code = t.match(/^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{8,64})$/)?.[1];
+    if (code) {
+      const { data: link } = await sb.from("tg_links").select("user_id, code_at").eq("code", code).maybeSingle();
+      const fresh = link?.code_at && Date.now() - Date.parse(link.code_at) < 15 * 60_000;
+      if (link && fresh) {
+        await sb.from("tg_links").update({
+          chat_id: m.chat.id, tg_name: m.from?.username ? "@" + m.from.username : (m.from?.first_name ?? ""),
+          code: null, linked_at: new Date().toISOString(),
+        }).eq("user_id", link.user_id);
+        await tgSend(m.chat.id, "✅ 연결됐어요. 이제 차트에서 만든 알람이 여기로 옵니다.\n끊으려면 /stop 을 보내세요.");
+        linked++;
+      } else {
+        await tgSend(m.chat.id, "연결 코드가 맞지 않거나 15분이 지났어요. 차트 페이지에서 '텔레그램 연결'을 다시 눌러 주세요.");
+      }
+    } else if (/^\/stop/.test(t)) {
+      await sb.from("tg_links").update({ chat_id: null, linked_at: null }).eq("chat_id", m.chat.id);
+      await tgSend(m.chat.id, "알람 연결을 끊었어요. 다시 받으려면 차트 페이지에서 '텔레그램 연결'을 눌러 주세요.");
+    } else if (/^\/start/.test(t)) {
+      await tgSend(m.chat.id, "차트 페이지에 로그인한 뒤 설정 ▾ → 알람·텔레그램 → '텔레그램 연결'로 들어와 주세요.");
+    }
+  }
+  if (next !== offset) await sb.from("app_state").upsert({ k: "tg_offset", v: String(next) });
+  return linked;
+}
+
+// ---------- OKX ----------
+async function okx(path: string) {
+  const r = await fetch(OKX + path);
+  const j = await r.json();
+  if (j.code !== "0") throw new Error(`OKX ${j.code} ${j.msg}`);
+  return j.data;
+}
+// 시각 t에서 선의 가격 (선 범위 밖이면 null). 코인은 24시간 거래라 시간에 비례해 계산
+function lineAt(r: Row, t: number): number | null {
+  if (r.kind === "hline") return r.p;
+  if (r.a_t == null || r.b_t == null || r.a_p == null || r.b_p == null || r.a_t === r.b_t) return null;
+  const lo = Math.min(r.a_t, r.b_t), hi = Math.max(r.a_t, r.b_t);
+  if (t < lo) return null;
+  if (t > hi && !r.ext_r) return null;
+  return r.a_p + (r.b_p - r.a_p) * (t - r.a_t) / (r.b_t - r.a_t);
+}
+
+async function check() {
+  const { data, error } = await sb.from("alert_lines").select("*").eq("enabled", true).limit(5000);
+  if (error) throw error;
+  const rows = (data ?? []) as Row[];
+  if (!rows.length) return { checked: 0, fired: 0 };
+  const users = [...new Set(rows.map((r) => r.user_id))];
+  const { data: links } = await sb.from("tg_links").select("user_id, chat_id").in("user_id", users).not("chat_id", "is", null);
+  const chatOf = new Map((links ?? []).map((l) => [l.user_id, l.chat_id]));
+
+  // 종목별 현재가, 종목·시간 단위별 마지막 마감 봉 (같은 종목은 한 번만 물어봄)
+  const price = new Map<string, { t: number; c: number }>();
+  const bars = new Map<string, { t: number; c: number }>();
+  const errors: string[] = [];
+  for (const r of rows) {
+    try {
+      if (r.basis === "close") {
+        const k = r.inst + "|" + r.tf;
+        if (!bars.has(k)) {
+          const d = await okx(`/api/v5/market/candles?instId=${encodeURIComponent(r.inst)}&bar=${BAR[r.tf ?? "1H"] ?? "1H"}&limit=3`);
+          const c = d.find((a: string[]) => a[8] === "1");           // 가장 최근 마감 봉
+          if (c) bars.set(k, { t: +c[0], c: +c[4] });
+        }
+      } else if (!price.has(r.inst)) {
+        const d = await okx(`/api/v5/market/ticker?instId=${encodeURIComponent(r.inst)}`);
+        price.set(r.inst, { t: +d[0].ts, c: +d[0].last });
+      }
+    } catch (e) { if (errors.length < 5) errors.push(r.inst + ": " + String(e)); }
+  }
+
+  let fired = 0;
+  for (const r of rows) {
+    const q = r.basis === "close" ? bars.get(r.inst + "|" + r.tf) : price.get(r.inst);
+    if (!q) continue;
+    if (r.basis === "close" && r.last_bar === q.t) continue;           // 이미 본 봉
+    const l = lineAt(r, q.t);
+    if (l == null) continue;
+    const s = q.c > l ? 1 : q.c < l ? -1 : 0;
+    if (!s) continue;
+    const upd: Record<string, unknown> = { last_side: s, last_bar: q.t };
+    const prev = r.last_side;
+    if (prev != null && prev !== s) {
+      const up = s > prev;
+      const okDir = r.dir === "any" || (r.dir === "up" && up) || (r.dir === "down" && !up);
+      const cool = r.repeat === "every" && r.last_fired && Date.now() - Date.parse(r.last_fired) < 60_000;
+      if (okDir && !cool) {
+        const what = r.kind === "hline" ? "수평선" : "추세선";
+        const title = `${r.inst} ${what} ${up ? "위로 돌파" : "아래로 이탈"}`;
+        const text = `[OKX 알람] ${title}\n가격 ${fmt(q.c)} / 선 ${fmt(l)}\n기준 ${r.basis === "close" ? r.tf + " 봉 마감" : "실시간 가격"}`
+          + (r.memo ? `\n메모: ${r.memo}` : "") + `\n시각 ${kst()}`;
+        const res = await tgSend(chatOf.get(r.user_id), text);
+        await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title + " · " + fmt(q.c), result: res });
+        upd.last_fired = new Date().toISOString();
+        if (r.repeat !== "every") upd.enabled = false;
+        fired++;
+      }
+    }
+    await sb.from("alert_lines").update(upd).eq("user_id", r.user_id).eq("id", r.id);
+  }
+  return { checked: rows.length, fired, errors };
+}
+
+// 페이지에서 보낸 로그인 토큰으로 사용자 확인
+async function userOf(req: Request) {
+  const tok = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!tok) return null;
+  const { data, error } = await sb.auth.getUser(tok);
+  return error ? null : data.user;
+}
+async function linkOf(uid: string) {
+  const { data } = await sb.from("tg_links").select("chat_id, tg_name").eq("user_id", uid).maybeSingle();
+  return data;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    const b = await req.json().catch(() => ({}));
+    if (b.action === "check") {
+      if (!KEY || req.headers.get("x-okx-key") !== KEY) return json({ error: "알람 키가 맞지 않습니다" }, 401);
+      let linked = 0; try { linked = await pollTelegram(); } catch { /* 텔레그램 오류여도 검사는 계속 */ }
+      return json({ ...(await check()), linked });
+    }
+    const user = await userOf(req);
+    if (!user) return json({ error: "로그인이 필요합니다" }, 401);
+    switch (b.action) {
+      case "ping": {
+        const { count } = await sb.from("alert_lines").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("enabled", true);
+        let okxOk = true; try { await okx("/api/v5/market/ticker?instId=BTC-USDT-SWAP"); } catch { okxOk = false; }
+        const link = await linkOf(user.id);
+        return json({ ok: true, lines: count ?? 0, bot: !!TG_TOKEN, linked: !!link?.chat_id, name: link?.tg_name ?? "", okx: okxOk });
+      }
+      case "test": {
+        const link = await linkOf(user.id);
+        return json({ result: await tgSend(link?.chat_id, `[OKX 알람] 테스트 메시지입니다. ${kst()}`) });
+      }
+      case "tglink": {                       // 연결 버튼을 누른 뒤 페이지가 몇 초마다 물어봄
+        try { await pollTelegram(); } catch { /* 무시 */ }
+        const link = await linkOf(user.id);
+        return json({ linked: !!link?.chat_id, name: link?.tg_name ?? "" });
+      }
+      default: return json({ error: "알 수 없는 요청" }, 400);
+    }
+  } catch (e) {
+    return json({ error: String(e) }, 500);
+  }
+});
