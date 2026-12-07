@@ -128,6 +128,7 @@ async function reload() {
   closeWS();
   candles = [];
   chart.clear();
+  $('draw').innerHTML = '';
   $('qInst').textContent = S.inst; $('qTf').textContent = S.tf;
   $('qPrice').textContent = '-'; $('qChg').textContent = ''; document.title = 'OKX 돈치안 차트';
   setConn('wait', '불러오는 중');
@@ -139,6 +140,7 @@ async function reload() {
     candles = data;
     showMsg('');
     render();
+    loadDrawings();
     openWS(my);
   } catch (err) {
     if (my !== gen) return;
@@ -323,7 +325,7 @@ function render() {
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
-    grid:{ left:8, right:72, top:12, bottom:54 },
+    grid:{ left:56, right:72, top:12, bottom:54 },
     xAxis:{ type:'category', data:xs, boundaryGap:true,
       axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
       splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
@@ -453,6 +455,161 @@ function tooltip(ps) {
     + row('SMA200', k.s200[i], C.sma)
     + row('LL1 12', k.ll1[i], C.ll1) + row('LL2 48', k.ll2[i], C.ll2) + row('LL3 192', k.ll3[i], C.ll3) + '</div>';
 }
+ 
+// ---------- 그리기 도구 (추세선, 수평선, 피보나치) ----------
+// 점은 {t: 시각(ms), p: 가격}으로 저장 → 확대/이동/가격축 조정, 다른 시간 단위에서도 같은 자리에 표시
+// 종목별로 브라우저에 저장 (트레이딩뷰처럼 시간 단위끼리 공유)
+const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618];
+const FIBC = ['#787b86','#f23645','#ff9800','#4caf50','#089981','#00bcd4','#787b86','#2962ff'];
+const ov = $('draw');
+let drawings = [], sel = -1, tool = 'cursor', pending = null, dragD = null, ver = 0, lastKey = '';
+let drawColor = '#2962ff';
+const dKey = () => 'okxdraw:' + S.inst;
+function loadDrawings() {
+  try { drawings = JSON.parse(localStorage.getItem(dKey()) || '[]'); if (!Array.isArray(drawings)) drawings = []; } catch { drawings = []; }
+  sel = -1; pending = null; changed();
+}
+function saveDrawings() { try { localStorage.setItem(dKey(), JSON.stringify(drawings)); } catch {} }
+function changed() { ver++; drawRefresh(); }
+ 
+// 시각 ↔ 봉 위치(소수 가능)
+function tToIdx(t) {
+  const n = candles.length, ms = tfInfo()[2];
+  if (t >= candles[n - 1].t) return n - 1 + (t - candles[n - 1].t) / ms;
+  if (t <= candles[0].t) return (t - candles[0].t) / ms;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (candles[m].t <= t) lo = m; else hi = m; }
+  return lo + (t - candles[lo].t) / (candles[hi].t - candles[lo].t);
+}
+function idxToT(i) {
+  const n = candles.length, ms = tfInfo()[2], r = Math.round(i);
+  if (r >= n - 1) return candles[n - 1].t + (r - n + 1) * ms;
+  if (r <= 0) return candles[0].t + r * ms;
+  return candles[r].t;
+}
+// 현재 화면의 좌표 변환
+function view() {
+  const g = gridRect(); if (!g || !candles.length) return null;
+  const ext = chart.getModel().getComponent('xAxis').axis.scale.getExtent();
+  const s = ext[0], e = ext[1] > ext[0] ? ext[1] : ext[0] + 1;
+  const ps = chart.convertToPixel({ xAxisIndex:0 }, s), pe = chart.convertToPixel({ xAxisIndex:0 }, e);
+  const step = (pe - ps) / (e - s);
+  const yr = curRange();
+  return { g, s, ps, step, yr,
+    X: t => ps + (tToIdx(t) - s) * step,
+    Y: p => chart.convertToPixel({ yAxisIndex:0 }, p),
+    pt: (x, y) => ({ t: idxToT(s + (x - ps) / step), p: chart.convertFromPixel({ yAxisIndex:0 }, y) }) };
+}
+function evXY(e) { const b = ov.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+const esc = c => String(c).replace(/[^#0-9a-fA-F]/g, '');
+ 
+function shapeSVG(d, i, V, preview) {
+  const col = esc(d.color || '#2962ff'), on = i === sel, g = V.g, R = g.x + g.width;
+  let out = '';
+  const handle = (x, y, h) => on ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>` : '';
+  if (d.type === 'hline') {
+    const y = V.Y(d.p);
+    out += `<line x1="${g.x}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
+    out += `<rect x="${R + 1}" y="${y - 9}" width="66" height="18" rx="3" fill="${col}"/><text x="${R + 5}" y="${y + 4}" fill="#fff">${fmtP(d.p)}</text>`;
+    if (!preview) out += `<line class="hit" data-i="${i}" x1="${g.x}" y1="${y}" x2="${R}" y2="${y}"/>`;
+    out += handle((g.x + R) / 2, y, 0);
+    return out;
+  }
+  const x1 = V.X(d.a.t), y1 = V.Y(d.a.p), x2 = V.X(d.b.t), y2 = V.Y(d.b.p);
+  if (d.type === 'trend') {
+    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${on?2:1.5}"/>`;
+    if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  } else if (d.type === 'fib') {
+    const L = Math.min(x1, x2), W = Math.max(Math.abs(x2 - x1), 2);
+    const lv = FIB.map(f => d.b.p + (d.a.p - d.b.p) * f);   // 끝점 0, 시작점 1 (트레이딩뷰와 같음)
+    for (let k = 0; k < FIB.length - 1; k++) {
+      const ya = V.Y(lv[k]), yb = V.Y(lv[k + 1]);
+      out += `<rect x="${L}" y="${Math.min(ya, yb)}" width="${W}" height="${Math.abs(yb - ya)}" fill="${FIBC[k + 1]}" fill-opacity="0.08"/>`;
+    }
+    FIB.forEach((f, k) => {
+      const y = V.Y(lv[k]);
+      out += `<line x1="${L}" y1="${y}" x2="${L + W}" y2="${y}" stroke="${FIBC[k]}" stroke-width="1"/>`;
+      out += `<text x="${L - 4}" y="${y + 4}" fill="${FIBC[k]}" text-anchor="end">${f} (${fmtP(lv[k])})</text>`;
+      if (!preview) out += `<line class="hit" data-i="${i}" x1="${L}" y1="${y}" x2="${L + W}" y2="${y}"/>`;
+    });
+    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/>`;
+    if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  }
+  out += handle(x1, y1, 'a') + handle(x2, y2, 'b');
+  return out;
+}
+function drawRefresh() {
+  let V; try { V = view(); } catch { V = null; }
+  if (!V || !V.yr) { ov.innerHTML = ''; lastKey = ''; return; }
+  const key = [V.ps, V.step, V.yr[0], V.yr[1], V.g.width, V.g.height, ver].join();
+  if (key === lastKey) return;
+  lastKey = key;
+  const g = V.g;
+  let body = drawings.map((d, i) => shapeSVG(d, i, V, false)).join('');
+  if (pending) body += shapeSVG(pending, -1, V, true);
+  ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>`;
+}
+chart.on('rendered', drawRefresh);
+ 
+function setTool(t) {
+  tool = t; pending = null;
+  for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t);
+  ov.classList.toggle('on', t !== 'cursor');
+  changed();
+}
+$('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+$('dColor').addEventListener('input', e => {
+  drawColor = e.target.value;
+  if (sel >= 0 && drawings[sel]) { drawings[sel].color = drawColor; saveDrawings(); changed(); }
+});
+function deleteSel() { if (sel >= 0) { drawings.splice(sel, 1); sel = -1; saveDrawings(); changed(); } }
+$('dDel').addEventListener('click', deleteSel);
+let clearArm = 0;
+$('dClear').addEventListener('click', () => {
+  const b = $('dClear');
+  if (!clearArm) { b.classList.add('warn'); b.title = '한 번 더 누르면 모두 지워집니다'; clearArm = setTimeout(() => { clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기'; }, 3000); return; }
+  clearTimeout(clearArm); clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기';
+  drawings = []; sel = -1; saveDrawings(); changed();
+});
+ 
+ov.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const V = view(); if (!V) return;
+  const [x, y] = evXY(e);
+  const target = e.target.closest && e.target.closest('[data-i]');
+  if (tool === 'cursor') {
+    if (!target) return;
+    const i = +target.dataset.i, d = drawings[i]; if (!d) return;
+    sel = i; $('dColor').value = d.color || drawColor;
+    dragD = { i, h: target.dataset.h, x, y, orig: JSON.parse(JSON.stringify(d)), V };
+    e.preventDefault(); e.stopPropagation(); changed();
+    return;
+  }
+  const pt = V.pt(x, y);
+  if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
+  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; changed(); return; }
+  pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
+});
+window.addEventListener('pointermove', e => {
+  if (pending) { const V = view(); if (!V) return; const [x, y] = evXY(e); pending.b = V.pt(x, y); changed(); return; }
+  if (!dragD) return;
+  const V = dragD.V, [x, y] = evXY(e), d = drawings[dragD.i], o = dragD.orig;
+  if (!d) return;
+  const dp = V.pt(x, y).p - V.pt(dragD.x, dragD.y).p, di = (x - dragD.x) / V.step;
+  const mv = q => ({ t: idxToT(tToIdx(q.t) + di), p: q.p + dp });
+  if (d.type === 'hline') d.p = o.p + dp;
+  else if (dragD.h === 'a') d.a = V.pt(x, y);
+  else if (dragD.h === 'b') d.b = V.pt(x, y);
+  else { d.a = mv(o.a); d.b = mv(o.b); }
+  changed();
+});
+window.addEventListener('pointerup', () => { if (dragD) { dragD = null; saveDrawings(); } });
+$('chart').addEventListener('pointerdown', () => { if (sel >= 0 && tool === 'cursor') { sel = -1; changed(); } });
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
+  if (e.key === 'Escape') { sel = -1; setTool('cursor'); }
+});
  
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {
