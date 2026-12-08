@@ -529,6 +529,11 @@ function fibTemplate() {
 function setFibDef(F) { try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} cloudSaveSettings(); }
 const fibOf = d => d.fib || (d.fib = fibTemplate());
 const ov = $('draw');
+// 터치(모바일): 그리는 중 안내선, 선택한 그림 위 작은 메뉴
+let touchUI = matchMedia('(pointer:coarse)').matches, guide = null, tdraw = null;
+const selBar = document.createElement('div');
+selBar.id = 'selbar'; selBar.hidden = true;
+ov.parentNode.appendChild(selBar);
 let drawings = [], sel = -1, tool = 'cursor', pending = null, dragD = null, ver = 0, lastKey = '';
 let drawColor = '#2962ff', lastDown = {};
 // 로그인 안 함: 이 브라우저에만 저장 / 로그인: 계정에 저장 (이 브라우저에는 빠른 표시용 사본)
@@ -608,7 +613,9 @@ const bellSVG = (x, y, col) => `<g transform="translate(${x},${y})"><rect width=
 function shapeSVG(d, i, V, preview) {
   const col = esc(d.color || '#2962ff'), on = i === sel, g = V.g, R = g.x + g.width;
   let out = '';
-  const handle = (x, y, h) => on ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>` : '';
+  const handle = (x, y, h) => !on ? '' : touchUI
+    ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="9" stroke="${col}"/><circle class="h hbig" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="22"/>`
+    : `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>`;
   if (d.type === 'hline') {
     const y = V.Y(d.p);
     out += `<line x1="${g.x}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
@@ -685,8 +692,62 @@ function drawRefresh() {
   const g = V.g;
   let body = drawings.map((d, i) => shapeSVG(d, i, V, false)).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
+  if (guide) {                                                   // 터치로 그리는 중: 손가락에 가려도 위치가 보이게 십자 안내선
+    const R = g.x + g.width, gy = Math.max(g.y, Math.min(g.y + g.height, guide.y)), gx = Math.max(g.x, Math.min(R, guide.x));
+    body += `<g class="guide"><line x1="${g.x}" y1="${gy}" x2="${R}" y2="${gy}"/><line x1="${gx}" y1="${g.y}" x2="${gx}" y2="${g.y + g.height}"/>`
+      + `<circle cx="${gx}" cy="${gy}" r="4"/><rect x="${R + 1}" y="${gy - 10}" width="70" height="20" rx="3"/><text x="${R + 5}" y="${gy + 4}">${fmtP(V.pt(gx, gy).p)}</text></g>`;
+  }
   ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>`;
+  placeSelBar(V);
 }
+// ---------- 터치(모바일) 전용: 선택한 그림 위에 뜨는 작은 메뉴 ----------
+const SB_ICON = {
+  set:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
+  alert:'<svg viewBox="0 0 24 24"><path d="M12 4c-3 0-5 2.2-5 5v4l-2 3h14l-2-3V9c0-2.8-2-5-5-5zM10 19a2 2 0 0 0 4 0"/></svg>',
+  del:'<svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>',
+  close:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' };
+let selBarKey = '';
+function setTouchUI(on) { if (touchUI === on) return; touchUI = on; document.body.classList.toggle('touch', on); lastKey = ''; changed(); }
+document.body.classList.toggle('touch', touchUI);
+function placeSelBar(V) {
+  const d = sel >= 0 ? drawings[sel] : null;
+  if (!touchUI || !d || dragD || pending || tool !== 'cursor') { selBar.hidden = true; selBarKey = ''; return; }
+  const key = sel + ':' + d.type;
+  if (key !== selBarKey) {
+    selBarKey = key;
+    const b = (k, t, label) => `<button type="button" data-sb="${k}" title="${t}">${SB_ICON[k] || ''}${label ? `<span>${label}</span>` : ''}</button>`;
+    selBar.innerHTML = (d.type === 'fib' ? b('set', '피보나치 설정', '설정') : '')
+      + (['trend', 'hline', 'fib'].includes(d.type) ? b('alert', '알람', '알람') : '')
+      + `<label class="sbc" title="선 색"><input type="color" data-sb="color" value="${esc(d.color || drawColor)}"></label>`
+      + b('del', '지우기', '') + b('close', '선택 해제', '');
+  }
+  selBar.hidden = false;
+  // 그림의 위쪽 끝 위에 띄우고, 자리가 없으면 아래쪽에
+  const g = V.g, ys = [], xs = [];
+  if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(g.x + g.width / 2); }
+  else if (d.type === 'pen') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
+  else { xs.push(V.X(d.a.t), V.X(d.b.t)); ys.push(V.Y(d.a.p), V.Y(d.b.p)); }
+  if (d.type === 'fib') { const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];
+    for (const l of F.levels) if (l.on && isFinite(l.v)) ys.push(V.Y(B.p + (A.p - B.p) * l.v)); }
+  const w = selBar.offsetWidth || 200, h = selBar.offsetHeight || 44;
+  const top = Math.min(...ys), bot = Math.max(...ys), cx = xs.reduce((m, n) => m + n, 0) / (xs.length || 1);
+  let y = top - h - 14; if (y < g.y + 2) y = bot + 14; if (y + h > g.y + g.height) y = g.y + 4;
+  const x = Math.max(g.x + 4, Math.min(g.x + g.width - w - 4, cx - w / 2));
+  selBar.style.left = x + 'px'; selBar.style.top = y + 'px';
+}
+selBar.addEventListener('pointerdown', e => e.stopPropagation());
+selBar.addEventListener('click', e => {
+  const k = e.target.closest('[data-sb]'); if (!k || sel < 0) return;
+  const i = sel;
+  if (k.dataset.sb === 'set') openFib(i);
+  else if (k.dataset.sb === 'alert') openAlert(i);
+  else if (k.dataset.sb === 'del') deleteSel();
+  else if (k.dataset.sb === 'close') { sel = -1; changed(); }
+});
+selBar.addEventListener('input', e => {
+  if (e.target.dataset.sb !== 'color') return;
+  $('dColor').value = e.target.value; $('dColor').dispatchEvent(new Event('input'));
+});
 chart.on('rendered', drawRefresh);
  
 function setTool(t) {
@@ -713,7 +774,8 @@ $('dClear').addEventListener('click', () => {
 ov.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const V = view(); if (!V) return;
-  const [x, y] = evXY(e);
+  const [x, y] = evXY(e), touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+  setTouchUI(touch);
   const target = e.target.closest && e.target.closest('[data-i]');
   if (tool === 'cursor') {
     if (!target) return;
@@ -722,12 +784,22 @@ ov.addEventListener('pointerdown', e => {
     if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else openAlert(i); return; }
     lastDown = { i, t:now };
     sel = i; $('dColor').value = d.color || drawColor;
-    dragD = { i, h: target.dataset.h, x, y, orig: JSON.parse(JSON.stringify(d)), V };
+    dragD = { i, h: target.dataset.h, x, y, orig: JSON.parse(JSON.stringify(d)), V, touch };
+    if (touch && target.dataset.h) guide = { x, y };
     e.preventDefault(); e.stopPropagation(); changed();
     return;
   }
   const pt = V.pt(x, y);
   if (tool === 'pen') { pending = { type:'pen', pts:[pt], color:drawColor, lx:x, ly:y }; ov.setPointerCapture(e.pointerId); changed(); return; }
+  if (touch && tool !== 'pen') {                                 // 터치: 누른 채 끌어서 그리기 (떼면 완성)
+    e.preventDefault();
+    try { ov.setPointerCapture(e.pointerId); } catch {}
+    guide = { x, y };
+    if (tool === 'hline') { pending = { type:'hline', p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
+    if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); tdraw = { x, y, second:false }; }
+    else { pending.b = pt; tdraw = { x, y, second:true }; }             // 두 번째 점: 톡 누르고 끌어서 맞추기
+    changed(); return;
+  }
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); changed(); return; }
   pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
@@ -738,7 +810,13 @@ window.addEventListener('pointermove', e => {
     if (Math.hypot(x - pending.lx, y - pending.ly) < 3) return;
     pending.lx = x; pending.ly = y; pending.pts.push(V.pt(x, y)); changed(); return;
   }
-  if (pending) { const V = view(); if (!V) return; const [x, y] = evXY(e); pending.b = V.pt(x, y); changed(); return; }
+  if (pending) {
+    if (tdraw && e.pointerType === 'mouse') return;
+    const V = view(); if (!V) return; const [x, y] = evXY(e), pt = V.pt(x, y);
+    if (tdraw) guide = { x, y };
+    if (pending.type === 'hline') pending.p = pt.p; else pending.b = pt;
+    changed(); return;
+  }
   if (!dragD) return;
   const V = dragD.V, [x, y] = evXY(e), d = drawings[dragD.i], o = dragD.orig;
   if (!d) return;
@@ -749,15 +827,30 @@ window.addEventListener('pointermove', e => {
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
   else { d.a = mv(o.a); d.b = mv(o.b); }
+  if (dragD.touch && dragD.h) guide = { x, y };
   changed();
 });
-window.addEventListener('pointerup', () => {
+window.addEventListener('pointerup', e => {
   if (pending && pending.type === 'pen') {                       // 펜 한 획 끝 (펜 도구는 그대로 유지)
     const d = pending; pending = null; delete d.lx; delete d.ly;
     if (d.pts.length > 1) { drawings.push(d); saveDrawings(); }
     changed(); return;
   }
+  if (pending && tdraw) {                                         // 터치로 그리던 것 마무리
+    const moved = Math.hypot(e.clientX - ov.getBoundingClientRect().left - tdraw.x, e.clientY - ov.getBoundingClientRect().top - tdraw.y) > 12;
+    guide = null;
+    if (tdraw.second || moved) {
+      const d = pending; pending = null; tdraw = null;
+      drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
+    } else { tdraw = null; changed(); }                    // 끌지 않고 톡: 두 번째 점을 톡 찍으면 완성
+    return;
+  }
+  if (dragD) { dragD = null; guide = null; saveDrawings(); changed(); }
+});
+window.addEventListener('pointercancel', () => {
+  if (tdraw) { pending = null; tdraw = null; }
   if (dragD) { dragD = null; saveDrawings(); }
+  guide = null; changed();
 });
 $('chart').addEventListener('pointerdown', () => { if (sel >= 0 && tool === 'cursor') { sel = -1; changed(); } });
 document.addEventListener('keydown', e => {
