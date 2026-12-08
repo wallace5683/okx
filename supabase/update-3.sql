@@ -1,5 +1,5 @@
 -- 업데이트 3 (2026-12-08): 서로 공유하기
---  - 매수·매도 신호: 로그인한 누구나 보낼 수 있고, 텔레그램을 연결한 사람들에게 감 (실제 주문 없음)
+--  - 롱·숏·청산 신호: 로그인한 누구나 보낼 수 있고, 텔레그램을 연결한 사람들에게 감 (실제 주문 없음)
 --  - 그림 공유: 내 그림 중 "공유"를 켠 것만 다른 사람 차트에 보임 (보기 전용)
 --  - 알람 공유: 공유한 그림에 알람이 켜져 있으면, 그 알람이 울릴 때 다른 사람 텔레그램에도 감
 --  - 받는 사람은 보낸 사람별로 신호 받기 / 공유 알람 받기 / 차트에 그림 보기를 따로 껐다 켤 수 있음
@@ -54,6 +54,11 @@ create table if not exists public.signals (
 create index if not exists signals_at on public.signals (at desc);
 alter table public.signals add column if not exists sl numeric;      -- 손절가 (선택)
 alter table public.signals add column if not exists tp numeric;      -- 익절가 (선택)
+alter table public.signals add column if not exists lev int check (lev between 1 and 125);   -- 레버리지 (선택)
+alter table public.signals add column if not exists pos text check (pos in ('long','short','all'));   -- 청산: 어느 포지션
+-- 선물이라 롱(buy)·숏(sell)·청산(close)
+alter table public.signals drop constraint if exists signals_side_check;
+alter table public.signals add constraint signals_side_check check (side in ('buy','sell','close'));
 
 alter table public.profiles        enable row level security;
 alter table public.share_prefs     enable row level security;

@@ -1,8 +1,8 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.1 (피보나치 레벨 + 돈치안 갱신 알람 + 매수·매도 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.2 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
-// - action "signal": 로그인한 누구나. 매수·매도 신호를 텔레그램 연결한 사람들에게 보냄 (보낸 사람 받기를 끈 사람은 빼고, 실제 주문 없음)
+// - action "signal": 로그인한 누구나. 롱·숏·청산 신호를 텔레그램 연결한 사람들에게 보냄 (보낸 사람 받기를 끈 사람은 빼고, 실제 주문 없음)
 // 필요한 Secrets: TELEGRAM_TOKEN, ALERT_KEY  (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY는 자동으로 있음)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -276,9 +276,9 @@ async function linkOf(uid: string) {
   return data;
 }
 
-// ---------- 매수·매도 신호 (누구나 → 받기를 켜 둔 사람들) ----------
+// ---------- 롱·숏·청산 신호 (누구나 → 받기를 켜 둔 사람들) ----------
 async function signal(user: { id: string; email?: string; user_metadata?: Record<string, unknown> }, b: Record<string, unknown>): Promise<[unknown, number]> {
-  const side = b.side === "buy" || b.side === "sell" ? b.side : null;
+  const side = b.side === "buy" || b.side === "sell" || b.side === "close" ? b.side : null;
   const inst = String(b.inst ?? "").toUpperCase();
   const tf = String(b.tf ?? "");
   if (!side || !/^[A-Z0-9]{1,15}(-[A-Z0-9]{1,15}){1,3}$/.test(inst)) return [{ error: "신호 내용이 올바르지 않습니다" }, 400];
@@ -286,6 +286,9 @@ async function signal(user: { id: string; email?: string; user_metadata?: Record
   const num = (v: unknown) => (v === "" || v == null ? null : Number(v));
   const target = num(b.target), sl = num(b.sl), tp = num(b.tp);
   for (const v of [target, sl, tp]) if (v != null && !(isFinite(v) && v > 0)) return [{ error: "가격이 올바르지 않습니다" }, 400];
+  const levN = num(b.lev), lev = levN != null && isFinite(levN) ? Math.round(levN) : null;
+  if (lev != null && !(lev >= 1 && lev <= 125)) return [{ error: "레버리지는 1~125배로 적어 주세요" }, 400];
+  const pos = side === "close" ? (["long", "short", "all"].includes(String(b.pos)) ? String(b.pos) : "all") : null;
   // 같은 신호를 실수로 두 번 누른 것 막기 (15초 안에 같은 종목·같은 방향)
   const since = new Date(Date.now() - 15000).toISOString();
   const { count: dup } = await sb.from("signals").select("id", { count: "exact", head: true })
@@ -300,15 +303,24 @@ async function signal(user: { id: string; email?: string; user_metadata?: Record
   const { data: prof } = await sb.from("profiles").select("name").eq("user_id", user.id).maybeSingle();
   const meta = user.user_metadata ?? {};
   const who = String(prof?.name || meta.name || meta.full_name || (user.email ?? "").split("@")[0] || "누군가").slice(0, 40);
-  const head = side === "buy" ? "🟢 매수 신호" : "🔴 매도 신호";
-  const pct = (v: number) => (price && isFinite(price) ? ` (${v >= price ? "+" : ""}${((v - price) / price * 100).toFixed(2)}%)` : "");
+  const posName: Record<string, string> = { long: "롱 포지션", short: "숏 포지션", all: "전체 포지션" };
+  const head = side === "buy" ? "🟢 롱 진입 신호" : side === "sell" ? "🔴 숏 진입 신호" : `⚪ 청산 신호 (${posName[pos ?? "all"]})`;
+  const pct = (v: number) => (price && isFinite(price) ? ` (현재가 대비 ${v >= price ? "+" : ""}${((v - price) / price * 100).toFixed(2)}%)` : "");
+  const base = target ?? (price && isFinite(price) ? price : null), dir = side === "sell" ? -1 : 1;
+  const pnl = (v: number) => {                 // 진입가 대비 손익 % (롱·숏 방향 반영), 레버리지면 곱한 값도
+    if (!base) return "";
+    const x = (v - base) / base * 100 * dir, s = (n: number, d: number) => (n >= 0 ? "+" : "") + n.toFixed(d) + "%";
+    return ` (손익 ${s(x, 2)}${lev && lev > 1 ? `, ${lev}배 ${s(x * lev, 1)}` : ""})`;
+  };
   const text = [
     `${head}  ${inst}${BAR[tf] ? ` (${tf})` : ""}`,
     `보낸 사람: ${who}`,
     `현재가: ${price != null && isFinite(price) ? fmt(price) : "확인 실패"}`,
-    target != null ? `진입가: ${fmt(target)}${pct(target)}` : "진입가: 현재가 (시장가)",
-    sl != null ? `손절가: ${fmt(sl)}${pct(sl)}` : "",
-    tp != null ? `익절가: ${fmt(tp)}${pct(tp)}` : "",
+    side === "close" ? (target != null ? `청산가: ${fmt(target)}${pct(target)}` : "청산가: 현재가 (시장가)")
+      : target != null ? `진입가: ${fmt(target)}${pct(target)}` : "진입가: 현재가 (시장가)",
+    side !== "close" && lev ? `레버리지: ${lev}배` : "",
+    side !== "close" && sl != null ? `손절가: ${fmt(sl)}${pnl(sl)}` : "",
+    side !== "close" && tp != null ? `익절가: ${fmt(tp)}${pnl(tp)}` : "",
     memo ? `메모: ${memo}` : "",
     `시각: ${kst()}`,
     "※ 신호 공유입니다. 실제 주문은 각자 판단으로 하세요. 받기 끄기: 차트 → 설정 ▾ → 공유 설정",
@@ -316,8 +328,8 @@ async function signal(user: { id: string; email?: string; user_metadata?: Record
   const res = await Promise.all(chats.map((c) => tgSend(c, text)));
   const sent = res.filter((r) => r === "보냄").length;
   const row = { user_id: user.id, inst, tf: BAR[tf] ? tf : null, side, price, target, memo, sent, total: chats.length };
-  const { error: insErr } = await sb.from("signals").insert({ ...row, sl, tp });
-  if (insErr) await sb.from("signals").insert(row);          // update-3.sql을 손절·익절 칸 추가 전에 돌린 경우
+  const { error: insErr } = await sb.from("signals").insert({ ...row, sl: side === "close" ? null : sl, tp: side === "close" ? null : tp, lev: side === "close" ? null : lev, pos });
+  if (insErr && side !== "close") await sb.from("signals").insert(row);   // update-3.sql 최신을 아직 안 돌린 경우
   return [{ ok: true, sent, total: chats.length, price }, 200];
 }
 
