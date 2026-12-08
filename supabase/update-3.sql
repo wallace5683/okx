@@ -52,6 +52,8 @@ create table if not exists public.signals (
   total    int not null default 0                            -- 받기로 된 사람 수
 );
 create index if not exists signals_at on public.signals (at desc);
+alter table public.signals add column if not exists sl numeric;      -- 손절가 (선택)
+alter table public.signals add column if not exists tp numeric;      -- 익절가 (선택)
 
 alter table public.profiles        enable row level security;
 alter table public.share_prefs     enable row level security;

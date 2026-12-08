@@ -704,6 +704,12 @@ function drawRefresh() {
   let body = others.map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
   body += drawings.map((d, i) => shapeSVG(d, i, V, false) + (d.shared ? byTag(d, V, '공유', false) : '')).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
+  if (sigDraft && (dlg.open || pickMode)) {                       // 신호 창의 진입·손절·익절 가격을 차트에 미리 표시
+    const R = g.x + g.width, cols = { entry: sigDraft.side === 'buy' ? '#26a69a' : '#ef5350', sl:'#ff9800', tp:'#42a5f5' };
+    for (const [k, label] of SIG_F) { const v = sigDraft[k]; if (!(v > 0)) continue; const y = V.Y(v);
+      body += `<g class="sgline"><line x1="${g.x}" y1="${y}" x2="${R}" y2="${y}" stroke="${cols[k]}" stroke-dasharray="6 4" stroke-width="1.5"/>`
+        + `<rect x="${g.x + 4}" y="${y - 17}" width="${label.length * 13 + 70}" height="16" rx="3" fill="${cols[k]}"/><text x="${g.x + 8}" y="${y - 5}" fill="#fff">${label} ${fmtP(v)}</text></g>`; }
+  }
   if (guide) {                                                   // 터치로 그리는 중: 손가락에 가려도 위치가 보이게 십자 안내선
     const R = g.x + g.width, gy = Math.max(g.y, Math.min(g.y + g.height, guide.y)), gx = Math.max(g.x, Math.min(R, guide.x));
     body += `<g class="guide"><line x1="${g.x}" y1="${gy}" x2="${R}" y2="${gy}"/><line x1="${gx}" y1="${g.y}" x2="${gx}" y2="${g.y + g.height}"/>`
@@ -790,6 +796,11 @@ $('dClear').addEventListener('click', () => {
 ov.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const V = view(); if (!V) return;
+  if (pickMode) {                                                 // 신호 가격을 차트에서 고르는 중
+    const [x, y] = evXY(e); e.preventDefault(); e.stopPropagation();
+    if (e.pointerType === 'mouse') { endPick(V.pt(x, y).p); return; }
+    guide = { x, y }; pickTouch = true; changed(); return;          // 터치: 끌어서 맞추고 떼면 선택
+  }
   const [x, y] = evXY(e), touch = e.pointerType === 'touch' || e.pointerType === 'pen';
   setTouchUI(touch);
   const target = e.target.closest && e.target.closest('[data-i]');
@@ -820,7 +831,9 @@ ov.addEventListener('pointerdown', e => {
   if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); changed(); return; }
   pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 });
+let pickTouch = false;
 window.addEventListener('pointermove', e => {
+  if (pickMode) { if (e.pointerType !== 'mouse' && !pickTouch) return; const [x, y] = evXY(e); guide = { x, y }; changed(); return; }
   if (pending && pending.type === 'pen') {                       // 펜: 누른 채로 움직이는 동안 점 추가
     const V = view(); if (!V) return; const [x, y] = evXY(e);
     if (Math.hypot(x - pending.lx, y - pending.ly) < 3) return;
@@ -847,6 +860,7 @@ window.addEventListener('pointermove', e => {
   changed();
 });
 window.addEventListener('pointerup', e => {
+  if (pickMode && pickTouch) { pickTouch = false; const V = view(); if (V && guide) endPick(V.pt(guide.x, guide.y).p); return; }
   if (pending && pending.type === 'pen') {                       // 펜 한 획 끝 (펜 도구는 그대로 유지)
     const d = pending; pending = null; delete d.lx; delete d.ly;
     if (d.pts.length > 1) { drawings.push(d); saveDrawings(); }
@@ -872,7 +886,7 @@ $('chart').addEventListener('pointerdown', () => { if (sel >= 0 && tool === 'cur
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
-  if (e.key === 'Escape') { sel = -1; setTool('cursor'); }
+  if (e.key === 'Escape') { if (pickMode) { endPick(null); return; } sel = -1; setTool('cursor'); }
 });
  
 // ---------- 설정 대화상자 (지표 설정, 피보나치 설정) ----------
@@ -1008,7 +1022,7 @@ function syncAlerts() {
     p:kind === 'trend' ? null : line.p, ext_r:kind === 'trend' && !!d.extR,
     dir:['up', 'down'].includes(A.dir) ? A.dir : 'any', basis:A.basis === 'close' ? 'close' : 'price',
     tf:A.tf || null, repeat:A.repeat === 'every' ? 'every' : 'once',
-    memo:String(A.memo || '').slice(0, 80), enabled:!!A.on, shared:!!d.shared }));
+    memo:String(A.memo || '').slice(0, 80), enabled:!!A.on, shared:!!d.shared || !!A.share }));
   clearTimeout(syncTimers.get(inst));
   syncTimers.set(inst, setTimeout(async () => {
     syncTimers.delete(inst);
@@ -1161,6 +1175,8 @@ function alertForm(d, A) {
     <div class="frow"><label>반복 ${sel('aRep', [['once','한 번만 (울리면 꺼짐)'],['every','매번 (1분 간격)']], A.repeat)}</label></div>
     ${d.type === 'trend' ? `<div class="frow"><label class="ck"><input type="checkbox" id="aExt" ${d.extR || !d.alert ? 'checked' : ''}> 추세선을 오른쪽으로 연장 (끝점 이후에도 감시)</label></div>` : ''}
     <div class="frow"><label>메모 <input type="text" id="aMemo" maxlength="80" value="${escH(A.memo || '')}" placeholder="예: 48채널 하단 지지선"></label></div>
+    ${user ? `<div class="frow"><label class="ck"><input type="checkbox" id="aShare" ${A.share || d.shared ? 'checked' : ''} ${d.shared ? 'disabled' : ''}> 👥 이 알람 공유 (울리면 다른 사람 텔레그램에도 보내기)</label></div>
+    ${d.shared ? '<p class="hint">이 그림을 공유 중이라 알람도 자동으로 공유돼요.</p>' : ''}` : ''}
     <p class="hint">지금 선 위치: ${now == null ? '(선 범위 밖)' : fmtP(now)} · 텔레그램: ${tgStatusText()}<br>
     ${user ? '로그인되어 있어 페이지를 닫아도 서버가 1분마다 검사합니다.'
       : '로그인하지 않아 이 페이지가 열려 있는 동안만 감시합니다.' + (sbc ? ' 위쪽 "로그인"을 하면 페이지를 닫아도 서버가 검사해요.' : '')}</p>`;
@@ -1172,7 +1188,7 @@ function openAlert(i) {
     ok: () => {
       d.id = d.id || newId();
       d.alert = { on:$('aOn').checked, dir:$('aDir').value, basis:$('aBasis').value, repeat:$('aRep').value,
-        memo:$('aMemo').value.slice(0, 80), tf:S.tf };
+        memo:$('aMemo').value.slice(0, 80), tf:S.tf, share:!!($('aShare') && $('aShare').checked) };
       if (d.type === 'fib') {
         d.alert.levels = [...$('dlgBody').querySelectorAll('[data-flv]')].filter(c => c.checked).map(c => +c.dataset.flv);
         if (!d.alert.levels.length) d.alert.on = false;
@@ -1278,25 +1294,78 @@ async function signalLog() {
       <td>${escH(r.memo || '')}</td></tr>`).join('') + '</tbody></table>';
   } catch { return ''; }
 }
-let sigBusy = false;
-async function openSignal(side) {
+let sigBusy = false, sigDraft = null, pickMode = null;     // sigDraft: 보내기 창의 입력값, pickMode: 차트에서 가격 고르는 중인 칸
+const curPrice = () => candles.length ? candles[candles.length - 1].c : null;
+const SIG_F = [['entry', '진입가', '비우면 현재가 (시장가)'], ['sl', '손절가', '선택'], ['tp', '익절가', '선택']];
+function priceStep(p) { return p > 0 ? Math.pow(10, Math.floor(Math.log10(p)) - 3) : 0.01; }   // 66416 → 10, 3.2 → 0.001
+function roundP(v) { const st = priceStep(v) / 10; return +(Math.round(v / st) * st).toFixed(8); }
+function pctText(v) { const c = curPrice(); if (!c || !(v > 0)) return ''; const x = (v - c) / c * 100; return (x >= 0 ? '+' : '') + x.toFixed(2) + '%'; }
+function sigRow([k, label, ph]) {
+  const v = sigDraft[k];
+  return `<div class="sgRow" data-k="${k}"><div class="sgTop"><b>${label}</b>
+      <input type="number" inputmode="decimal" step="any" min="0" data-sf="${k}" value="${v > 0 ? fmtP(v) : ''}" placeholder="${ph}">
+      <span class="sgPct" data-sp="${k}">${pctText(v)}</span></div>
+    <div class="sgBtns">
+      <button type="button" data-st="${k}" data-d="-1" title="한 칸 내리기">▼</button><button type="button" data-st="${k}" data-d="1" title="한 칸 올리기">▲</button>
+      ${[-2, -1, -0.5, 0, 0.5, 1, 2].map(x => `<button type="button" data-pc="${k}" data-x="${x}">${x === 0 ? '현재가' : (x > 0 ? '+' : '') + x + '%'}</button>`).join('')}
+      <button type="button" class="pick" data-pick="${k}">📍 차트에서</button>
+      ${v > 0 ? `<button type="button" data-clr="${k}" title="지우기">✕</button>` : ''}
+    </div></div>`;
+}
+function sigRead() { for (const [k] of SIG_F) { const el = $('dlgBody').querySelector(`[data-sf="${k}"]`); if (el) { const v = parseFloat(el.value); sigDraft[k] = v > 0 ? v : null; } }
+  const m = $('sgM'); if (m) sigDraft.memo = m.value; }
+function sigSet(k, v) {
+  sigDraft[k] = v > 0 ? roundP(v) : null;
+  const el = $('dlgBody').querySelector(`[data-sf="${k}"]`); if (el) el.value = sigDraft[k] ? fmtP(sigDraft[k]) : '';
+  const sp = $('dlgBody').querySelector(`[data-sp="${k}"]`); if (sp) sp.textContent = pctText(sigDraft[k]);
+  changed();
+}
+// 차트에서 가격 고르기: 창을 잠깐 닫고, 차트를 누르면 그 가격을 넣고 다시 열기
+function startPick(k) {
+  sigRead(); pickMode = k; dlg.close();
+  ov.classList.add('on'); $('pickBar').hidden = false;
+  $('pickBar').querySelector('b').textContent = SIG_F.find(f => f[0] === k)[1];
+  changed();
+}
+function endPick(price) {
+  const k = pickMode; pickMode = null; guide = null; $('pickBar').hidden = true;
+  ov.classList.toggle('on', tool !== 'cursor');
+  if (price > 0 && k) sigDraft[k] = roundP(price);
+  openSignal(sigDraft.side, true);
+}
+$('pickBar').addEventListener('click', e => { if (e.target.closest('[data-pcancel]')) endPick(null); });
+async function openSignal(side, resume) {
   if (!user) { toast('신호를 보내려면 먼저 로그인해 주세요', false); return; }
+  if (!resume || !sigDraft || sigDraft.side !== side || sigDraft.inst !== S.inst) sigDraft = { side, inst:S.inst, entry:null, sl:null, tp:null, memo:'' };
   const buy = side === 'buy', name = buy ? '매수' : '매도';
-  dlgOpen(`${name} 신호 보내기`, `<p class="sigHead ${side}">${buy ? '🟢' : '🔴'} ${name} · ${escH(S.inst)} (${escH(S.tf)}) · 현재가 ${escH($('qPrice').textContent)}</p>
-    <div class="frow"><label>가격 (선택) <input type="number" id="sgT" step="any" min="0" placeholder="비우면 현재가만"></label></div>
-    <div class="frow"><label>메모 (선택) <input type="text" id="sgM" maxlength="200" placeholder="예: 48채널 하단 지지 확인"></label></div>
-    <p class="hint">확인을 누르면 텔레그램을 연결한 사람들에게 바로 갑니다 (내 신호 받기를 끈 사람은 빼고). 실제 주문은 하지 않습니다.</p>
+  dlgOpen(`${name} 신호 보내기`, `<p class="sigHead ${side}">${buy ? '🟢' : '🔴'} ${name} · ${escH(S.inst)} (${escH(S.tf)}) · 현재가 <span id="sgCur">${fmtP(curPrice())}</span></p>
+    ${SIG_F.map(sigRow).join('')}
+    <div class="frow"><label>메모 <input type="text" id="sgM" maxlength="200" value="${escH(sigDraft.memo || '')}" placeholder="선택. 예: 48채널 하단 지지 확인"></label></div>
+    <p class="hint">%는 현재가 기준입니다. 📍 차트에서를 누르면 차트를 눌러서 가격을 고를 수 있어요.<br>
+    확인을 누르면 텔레그램을 연결한 사람들에게 바로 갑니다 (내 신호 받기를 끈 사람은 빼고). 실제 주문은 하지 않습니다.</p>
     <h3>최근 신호</h3><div id="sgLog"><p class="hint">불러오는 중…</p></div>`, {
     ok: async () => {
-      if (sigBusy) return; sigBusy = true;
-      const body = { side, inst:S.inst, tf:S.tf, target:$('sgT').value.trim(), memo:$('sgM').value.trim() };
+      if (sigBusy) return; sigBusy = true; sigRead();
+      const d = sigDraft, body = { side, inst:S.inst, tf:S.tf, target:d.entry || '', sl:d.sl || '', tp:d.tp || '', memo:(d.memo || '').trim() };
+      sigDraft = null; changed();
       toast(`${name} 신호 보내는 중…`, buy);
       try { const r = await fnCall('signal', body); toast(`${name} 신호 보냄: ${r.sent}/${r.total}명에게 텔레그램 전송`, buy); }
       catch (e) { toast(`${name} 신호 실패: ${e.message}`, false); }
       finally { sigBusy = false; }
     },
+    cancel: () => { if (!pickMode) { sigDraft = null; changed(); } },
+    live: () => { sigRead(); for (const [k] of SIG_F) { const sp = $('dlgBody').querySelector(`[data-sp="${k}"]`); if (sp) sp.textContent = pctText(sigDraft[k]); } changed(); },
+    click: e => {
+      const t = e.target.closest('button'); if (!t) return;
+      const c = curPrice();
+      if (t.dataset.st) { sigRead(); const k = t.dataset.st, base = sigDraft[k] || c; if (base) sigSet(k, base + priceStep(base) * +t.dataset.d); }
+      else if (t.dataset.pc) { if (c) sigSet(t.dataset.pc, c * (1 + +t.dataset.x / 100)); }
+      else if (t.dataset.pick) startPick(t.dataset.pick);
+      else if (t.dataset.clr) sigSet(t.dataset.clr, null);
+    },
     okText:`${name} 신호 보내기`, okClass:['sig', side],
   });
+  changed();
   await loadPeople();
   const log = await signalLog(); if ($('sgLog')) $('sgLog').innerHTML = log;
 }
@@ -1405,6 +1474,7 @@ function tgForm() {
       <label>종류 <select id="dcSide"><option value="hh">상단 갱신 (신고가)</option><option value="ll">하단 갱신 (신저가)</option><option value="both">둘 다</option></select></label>
       <label>기준 <select id="dcBasis"><option value="price">실시간 (뚫는 순간)</option><option value="close">봉 마감</option></select></label>
       <label>반복 <select id="dcRep"><option value="every">매번 (봉마다 한 번)</option><option value="once">한 번만</option></select></label>
+      <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
       <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} ${escH(S.tf)} 에 추가</button></div>
     <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
   return acct + dcSec + guestTg + `
@@ -1429,11 +1499,13 @@ function openTg() {
   const dcText = r => `${r.inst} ${r.tf} · 돈치안 ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${r.repeat === 'every' ? '매번' : '한 번'}`;
   const loadDc = async () => {
     if (!user || !$('dcList')) return;
-    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled').eq('user_id', user.id).eq('kind', 'dc');
+    let { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled, shared').eq('user_id', user.id).eq('kind', 'dc');
+    if (error && /shared/i.test(errText(error))) ({ data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled').eq('user_id', user.id).eq('kind', 'dc'));
     if (!$('dcList')) return;
     $('dcList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))} (Supabase에 update-2.sql을 실행했는지 확인)</p>`
       : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(dcText(r))}</td>
           <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
+          ${'shared' in r ? `<td><label class="ck"><input type="checkbox" data-dcsh="${escH(r.id)}" data-was="${!!r.shared}" ${r.shared ? 'checked' : ''}> 👥 공유</label></td>` : ''}
           <td><button type="button" class="del" data-dcdel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
       : '<p class="hint">아직 돈치안 갱신 알람이 없어요.</p>';
   };
@@ -1460,7 +1532,12 @@ function openTg() {
       if (id === 'dcAdd') {
         const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:S.tf, dc_p:+$('dcP').value, dc_side:$('dcSide').value,
           basis:$('dcBasis').value, repeat:$('dcRep').value, dir:'any', memo:'', enabled:true, label:'돈치안 ' + $('dcP').value };
-        const { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
+        if ($('dcShare').checked) row.shared = true;
+        let { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
+        if (error && row.shared && /shared/i.test(errText(error))) {
+          delete row.shared; ({ error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' }));
+          toast('알람 공유를 쓰려면 Supabase에서 update-3.sql을 실행해 주세요', false);
+        }
         if (error) toast('돈치안 알람 저장 실패: ' + errText(error), false);
         loadDc(); return;
       }
@@ -1507,6 +1584,11 @@ function openTg() {
         if (c.dataset.was === String(c.checked)) continue;
         c.dataset.was = String(c.checked);
         sbc.from('alert_lines').update({ enabled:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcon).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
+      }
+      for (const c of $('dlgBody').querySelectorAll('[data-dcsh]')) {
+        if (c.dataset.was === String(c.checked)) continue;
+        c.dataset.was = String(c.checked);
+        sbc.from('alert_lines').update({ shared:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcsh).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
       }
       for (const c of $('dlgBody').querySelectorAll('[data-aon]')) {
         const d = drawings[+c.dataset.aon];

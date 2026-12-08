@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6 (피보나치 레벨 + 돈치안 갱신 알람 + 매수·매도 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.1 (피보나치 레벨 + 돈치안 갱신 알람 + 매수·매도 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -116,7 +116,7 @@ async function candlesN(inst: string, tf: string, need: number): Promise<string[
 }
 
 // 돈치안 갱신: 지금 봉(또는 마지막 마감 봉)의 고가가 이전 N봉 최고가를 넘으면 상단 갱신, 저가가 이전 N봉 최저가 아래면 하단 갱신
-async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[]) {
+async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[], sctx: ShareCtx | null) {
   const need = new Map<string, number>();
   for (const r of rows) { const k = r.inst + "|" + r.tf; need.set(k, Math.max(need.get(k) ?? 0, Math.min(1000, r.dc_p ?? 0) + 3)); }
   const bars = new Map<string, string[][]>();
@@ -146,6 +146,7 @@ async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[
         + (newL ? `저가 ${fmt(+cur[3])} / 이전 ${p}봉 최저 ${fmt(ll)}\n` : "")
         + `기준 ${r.basis === "close" ? r.tf + " 봉 마감" : "실시간"}` + (r.memo ? `\n메모: ${r.memo}` : "") + `\n시각 ${kst()}`;
       const res = await tgSend(chatOf.get(r.user_id), text);
+      await fanout(sctx, r, text);
       await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title, result: res });
       upd.last_bar = t; upd.last_fired = new Date().toISOString();
       if (r.repeat !== "every") upd.enabled = false;
@@ -185,7 +186,7 @@ async function check() {
   const chatOf = new Map((links ?? []).map((l) => [l.user_id, l.chat_id]));
   const errors: string[] = [];
   const sctx = await shareCtx(rows);
-  const dcFired = await checkDc(rows.filter((r) => r.kind === "dc"), chatOf, errors);
+  const dcFired = await checkDc(rows.filter((r) => r.kind === "dc"), chatOf, errors, sctx);
   const lineRows = rows.filter((r) => r.kind !== "dc");
 
   // 종목별 현재가, 종목·시간 단위별 마지막 마감 봉 (같은 종목은 한 번만 물어봄)
@@ -282,8 +283,9 @@ async function signal(user: { id: string; email?: string; user_metadata?: Record
   const tf = String(b.tf ?? "");
   if (!side || !/^[A-Z0-9]{1,15}(-[A-Z0-9]{1,15}){1,3}$/.test(inst)) return [{ error: "신호 내용이 올바르지 않습니다" }, 400];
   const memo = String(b.memo ?? "").slice(0, 200);
-  const target = b.target === "" || b.target == null ? null : Number(b.target);
-  if (target != null && !(isFinite(target) && target > 0)) return [{ error: "가격이 올바르지 않습니다" }, 400];
+  const num = (v: unknown) => (v === "" || v == null ? null : Number(v));
+  const target = num(b.target), sl = num(b.sl), tp = num(b.tp);
+  for (const v of [target, sl, tp]) if (v != null && !(isFinite(v) && v > 0)) return [{ error: "가격이 올바르지 않습니다" }, 400];
   // 같은 신호를 실수로 두 번 누른 것 막기 (15초 안에 같은 종목·같은 방향)
   const since = new Date(Date.now() - 15000).toISOString();
   const { count: dup } = await sb.from("signals").select("id", { count: "exact", head: true })
@@ -299,18 +301,23 @@ async function signal(user: { id: string; email?: string; user_metadata?: Record
   const meta = user.user_metadata ?? {};
   const who = String(prof?.name || meta.name || meta.full_name || (user.email ?? "").split("@")[0] || "누군가").slice(0, 40);
   const head = side === "buy" ? "🟢 매수 신호" : "🔴 매도 신호";
+  const pct = (v: number) => (price && isFinite(price) ? ` (${v >= price ? "+" : ""}${((v - price) / price * 100).toFixed(2)}%)` : "");
   const text = [
     `${head}  ${inst}${BAR[tf] ? ` (${tf})` : ""}`,
     `보낸 사람: ${who}`,
     `현재가: ${price != null && isFinite(price) ? fmt(price) : "확인 실패"}`,
-    target != null ? `가격: ${fmt(target)}` : "",
+    target != null ? `진입가: ${fmt(target)}${pct(target)}` : "진입가: 현재가 (시장가)",
+    sl != null ? `손절가: ${fmt(sl)}${pct(sl)}` : "",
+    tp != null ? `익절가: ${fmt(tp)}${pct(tp)}` : "",
     memo ? `메모: ${memo}` : "",
     `시각: ${kst()}`,
     "※ 신호 공유입니다. 실제 주문은 각자 판단으로 하세요. 받기 끄기: 차트 → 설정 ▾ → 공유 설정",
   ].filter(Boolean).join("\n");
   const res = await Promise.all(chats.map((c) => tgSend(c, text)));
   const sent = res.filter((r) => r === "보냄").length;
-  await sb.from("signals").insert({ user_id: user.id, inst, tf: BAR[tf] ? tf : null, side, price, target, memo, sent, total: chats.length });
+  const row = { user_id: user.id, inst, tf: BAR[tf] ? tf : null, side, price, target, memo, sent, total: chats.length };
+  const { error: insErr } = await sb.from("signals").insert({ ...row, sl, tp });
+  if (insErr) await sb.from("signals").insert(row);          // update-3.sql을 손절·익절 칸 추가 전에 돌린 경우
   return [{ ok: true, sent, total: chats.length, price }, 200];
 }
 

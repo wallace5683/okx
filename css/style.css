@@ -148,3 +148,18 @@ body.touch .tools button,body.touch .tools .color{width:40px;height:40px}
   .top{flex-wrap:wrap;gap:8px}
   .quote{flex:1 1 100%}
 }
+/* 신호 보내기 창: 가격 칸 */
+.sgRow{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px}
+.sgTop{display:flex;align-items:center;gap:10px}
+.sgTop b{min-width:52px;font-weight:600}
+.sgTop input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;color:inherit;font:15px "IBM Plex Mono",monospace}
+.sgPct{min-width:64px;text-align:right;color:var(--mute);font:13px "IBM Plex Mono",monospace}
+.sgBtns{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.sgBtns button{background:#1f2630;border:1px solid var(--line);border-radius:6px;color:inherit;padding:5px 8px;font-size:13px;cursor:pointer;min-height:32px}
+.sgBtns button:hover{border-color:var(--accent)}
+.sgBtns .pick{border-color:var(--accent);color:var(--accent)}
+#pickBar{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:4;background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:8px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.45);font-size:14px;white-space:nowrap}
+#pickBar[hidden]{display:none}
+#pickBar button{background:none;border:1px solid var(--line);border-radius:6px;color:inherit;padding:5px 10px;cursor:pointer}
+#draw .sgline text{font:11px "IBM Plex Sans KR",sans-serif}
+@media(max-width:600px){.sgBtns{gap:4px}.sgBtns button{min-height:34px;padding:4px 7px;font-size:12px}.sgRow{padding:6px 8px;margin-top:8px}#pickBar{white-space:normal;max-width:92%;top:auto;bottom:70px}}
