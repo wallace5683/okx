@@ -1,10 +1,10 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v3 (잠깐 뚫음 + 첫 1분 감지)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
 // 필요한 Secrets: TELEGRAM_TOKEN, ALERT_KEY  (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY는 자동으로 있음)
 import { createClient } from "jsr:@supabase/supabase-js@2";
-
+ 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
@@ -19,17 +19,17 @@ const CORS = {
 };
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-
+ 
 type Row = {
   user_id: string; id: string; inst: string; kind: string; a_t: number | null; a_p: number | null;
   b_t: number | null; b_p: number | null; p: number | null; ext_r: boolean; dir: string; basis: string;
   tf: string | null; repeat: string; memo: string; enabled: boolean;
-  last_side: number | null; last_bar: number | null; last_fired: string | null;
+  last_side: number | null; last_bar: number | null; last_fired: string | null; updated_at: string | null;
 };
-
+ 
 const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
 const kst = () => new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour12: false });
-
+ 
 // ---------- 텔레그램 ----------
 async function tgApi(method: string, body: unknown) {
   const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
@@ -82,7 +82,7 @@ async function pollTelegram(): Promise<number> {
   if (next !== offset) await sb.from("app_state").upsert({ k: "tg_offset", v: String(next) });
   return linked;
 }
-
+ 
 // ---------- OKX ----------
 async function okx(path: string) {
   const r = await fetch(OKX + path);
@@ -99,7 +99,7 @@ function lineAt(r: Row, t: number): number | null {
   if (t > hi && !r.ext_r) return null;
   return r.a_p + (r.b_p - r.a_p) * (t - r.a_t) / (r.b_t - r.a_t);
 }
-
+ 
 async function check() {
   const { data, error } = await sb.from("alert_lines").select("*").eq("enabled", true).limit(5000);
   if (error) throw error;
@@ -108,9 +108,10 @@ async function check() {
   const users = [...new Set(rows.map((r) => r.user_id))];
   const { data: links } = await sb.from("tg_links").select("user_id, chat_id").in("user_id", users).not("chat_id", "is", null);
   const chatOf = new Map((links ?? []).map((l) => [l.user_id, l.chat_id]));
-
+ 
   // 종목별 현재가, 종목·시간 단위별 마지막 마감 봉 (같은 종목은 한 번만 물어봄)
-  const price = new Map<string, { t: number; c: number }>();
+  // 실시간 기준: 지금 가격 + 지난 검사 이후의 1분봉 고가·저가 (1분 사이에 잠깐 뚫고 돌아온 것도 잡기 위해)
+  const price = new Map<string, { t: number; c: number; ks: { t: number; o: number; h: number; l: number }[] }>();
   const bars = new Map<string, { t: number; c: number }>();
   const errors: string[] = [];
   for (const r of rows) {
@@ -123,12 +124,12 @@ async function check() {
           if (c) bars.set(k, { t: +c[0], c: +c[4] });
         }
       } else if (!price.has(r.inst)) {
-        const d = await okx(`/api/v5/market/ticker?instId=${encodeURIComponent(r.inst)}`);
-        price.set(r.inst, { t: +d[0].ts, c: +d[0].last });
+        const d = await okx(`/api/v5/market/candles?instId=${encodeURIComponent(r.inst)}&bar=1m&limit=3`);
+        if (d.length) price.set(r.inst, { t: Date.now(), c: +d[0][4], ks: d.map((a: string[]) => ({ t: +a[0], o: +a[1], h: +a[2], l: +a[3] })) });
       }
     } catch (e) { if (errors.length < 5) errors.push(r.inst + ": " + String(e)); }
   }
-
+ 
   let fired = 0;
   for (const r of rows) {
     const q = r.basis === "close" ? bars.get(r.inst + "|" + r.tf) : price.get(r.inst);
@@ -136,18 +137,38 @@ async function check() {
     if (r.basis === "close" && r.last_bar === q.t) continue;           // 이미 본 봉
     const l = lineAt(r, q.t);
     if (l == null) continue;
+    let prev = r.last_side, since = r.last_bar;
+    // 방금 만든(또는 고친) 알람: 저장한 그 분의 시가를 기준으로 삼아, 첫 검사 전에 넘은 것도 잡음
+    if (prev == null && r.basis !== "close" && r.updated_at && "ks" in q) {
+      const u = Date.parse(r.updated_at), k0 = q.ks.find((k) => k.t <= u && u < k.t + 60_000);
+      const l0 = k0 ? lineAt(r, u) : null;
+      if (k0 && l0 != null && k0.o !== l0) { prev = k0.o > l0 ? 1 : -1; since = u; }
+    }
     const s = q.c > l ? 1 : q.c < l ? -1 : 0;
-    if (!s) continue;
-    const upd: Record<string, unknown> = { last_side: s, last_bar: q.t };
-    const prev = r.last_side;
-    if (prev != null && prev !== s) {
-      const up = s > prev;
+    // 선을 넘었는지: 지금 가격이 반대쪽이거나, 지난 검사 뒤 1분봉의 저가/고가가 선을 건드렸으면
+    let cross = 0;
+    if (prev != null && s && s !== prev) cross = s;
+    if (!cross && prev != null && r.basis !== "close" && since && "ks" in q) {
+      for (const k of q.ks) {
+        if (k.t + 60_000 <= since) continue;                         // 지난 검사 전에 끝난 봉
+        if (r.last_fired && Date.parse(r.last_fired) >= k.t) continue;      // 이 봉으로 이미 울림
+        const lk = lineAt(r, Math.min(k.t + 30_000, q.t));
+        if (lk == null) continue;
+        if (prev === 1 && k.l < lk) cross = -1;
+        if (prev === -1 && k.h > lk) cross = 1;
+      }
+    }
+    const upd: Record<string, unknown> = { last_side: s || prev, last_bar: q.t };
+    if (!upd.last_side) { await sb.from("alert_lines").update(upd).eq("user_id", r.user_id).eq("id", r.id); continue; }
+    if (cross) {
+      const up = cross > 0;
       const okDir = r.dir === "any" || (r.dir === "up" && up) || (r.dir === "down" && !up);
       const cool = r.repeat === "every" && r.last_fired && Date.now() - Date.parse(r.last_fired) < 60_000;
       if (okDir && !cool) {
         const what = r.kind === "hline" ? "수평선" : "추세선";
         const title = `${r.inst} ${what} ${up ? "위로 돌파" : "아래로 이탈"}`;
-        const text = `[OKX 알람] ${title}\n가격 ${fmt(q.c)} / 선 ${fmt(l)}\n기준 ${r.basis === "close" ? r.tf + " 봉 마감" : "실시간 가격"}`
+        const brief = s !== cross ? "\n(1분 안에 선을 뚫었다가 돌아옴)" : "";
+        const text = `[OKX 알람] ${title}\n가격 ${fmt(q.c)} / 선 ${fmt(l)}${brief}\n기준 ${r.basis === "close" ? r.tf + " 봉 마감" : "실시간 가격"}`
           + (r.memo ? `\n메모: ${r.memo}` : "") + `\n시각 ${kst()}`;
         const res = await tgSend(chatOf.get(r.user_id), text);
         await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title + " · " + fmt(q.c), result: res });
@@ -160,7 +181,7 @@ async function check() {
   }
   return { checked: rows.length, fired, errors };
 }
-
+ 
 // 페이지에서 보낸 로그인 토큰으로 사용자 확인
 async function userOf(req: Request) {
   const tok = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -172,7 +193,7 @@ async function linkOf(uid: string) {
   const { data } = await sb.from("tg_links").select("chat_id, tg_name").eq("user_id", uid).maybeSingle();
   return data;
 }
-
+ 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -206,3 +227,4 @@ Deno.serve(async (req) => {
     return json({ error: String(e) }, 500);
   }
 });
+ 

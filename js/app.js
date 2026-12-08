@@ -2,24 +2,24 @@
 // 서버 없이 브라우저에서 OKX 공개 API(키 불필요)로 캔들을 받아 그립니다.
 {
 'use strict';
-
+ 
 // ---------- 기본 설정 ----------
 const REST = 'https://www.okx.com';
 const WS_URL = 'wss://ws.okx.com/ws/v5/business';
 const RULER_AHEAD = 100, RULER_W = 10;           // 눈금자: 현재 봉에서 100봉 오른쪽, 폭 10봉
-
+ 
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
 const TFS = [
   ['1m','1m',60e3], ['5m','5m',300e3], ['15m','15m',900e3], ['1H','1H',3600e3],
   ['4H','4H',14400e3], ['1D','1Dutc',864e5], ['1W','1Wutc',6048e5],
 ];
-
+ 
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
 const C = {
   up:'#26a69a', down:'#ef5350',
   bgUp:'rgba(0,200,83,0.2)', bgDn:'rgba(213,0,0,0.2)', bgNo:'rgba(120,123,134,0.2)',
 };
-
+ 
 // 지표 기본값 (설정창 '지표 설정'에서 바꿀 수 있음)
 const IND_DEF = {
   p:[12, 48, 192],                              // 돈치안 기간
@@ -29,7 +29,7 @@ const IND_DEF = {
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645',
 };
-
+ 
 const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000, ind:IND_DEF,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1} };
 let S;
@@ -52,7 +52,7 @@ function togglesList() {
   ];
 }
 const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} cloudSaveSettings(); };
-
+ 
 // ---------- 로그인 (Supabase, 구글) ----------
 // js/config.js에 주소와 키가 있으면 로그인 버튼이 보이고, 로그인하면 설정·그림·알람이 계정에 저장됩니다.
 const CFG = window.OKX_CONFIG || {};
@@ -72,19 +72,19 @@ function cloudSaveSettings() {
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
 }
-
+ 
 // ---------- 화면 요소 ----------
 const $ = id => document.getElementById(id);
 const chart = echarts.init($('chart'), null, { renderer:'canvas' });
 new ResizeObserver(() => chart.resize()).observe($('chart'));
-
+ 
 let candles = [];      // {t,o,h,l,c,v} 오래된 것 → 최신
 let gen = 0;           // 종목/시간 바뀔 때마다 증가 (이전 요청·소켓 무시용)
 let firstDraw = true;
 let ws = null, pingTimer = null;
-
+ 
 const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[3];
-
+ 
 function showMsg(text, info) {
   const m = $('msg');
   if (!text) { m.hidden = true; return; }
@@ -93,7 +93,7 @@ function showMsg(text, info) {
 function setConn(state, text) {
   const el = $('qConn'); el.className = 'conn ' + state; el.querySelector('b').textContent = text;
 }
-
+ 
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 $('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
@@ -103,7 +103,7 @@ function buildToggles() {
     + '<button type="button" id="btnInd" class="ghost">지표 설정</button>';
 }
 buildToggles();
-
+ 
 $('tfs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   S.tf = b.dataset.tf;
@@ -128,7 +128,7 @@ $('btnPanel').addEventListener('click', () => {
   const p = $('panel'); p.hidden = !p.hidden;
   $('btnPanel').setAttribute('aria-expanded', !p.hidden);
 });
-
+ 
 // ---------- OKX REST: 과거 캔들 ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getJSON(url) {
@@ -140,7 +140,7 @@ async function getJSON(url) {
   return j.data;
 }
 const toCandle = a => ({ t:+a[0], o:+a[1], h:+a[2], l:+a[3], c:+a[4], v:+a[5], x:a[8] === '1' });   // x: 마감된 봉
-
+ 
 // candles(최근 1440봉까지, 1회 300) → 부족하면 history-candles(1회 100)로 더 과거
 async function loadHistory(inst, bar, want, myGen) {
   const map = new Map();
@@ -158,7 +158,7 @@ async function loadHistory(inst, bar, want, myGen) {
   }
   return [...map.values()].sort((a, b) => a.t - b.t).slice(-want);
 }
-
+ 
 async function reload() {
   const my = ++gen;
   firstDraw = true;
@@ -189,7 +189,7 @@ async function reload() {
       : 'OKX 데이터를 가져오지 못했습니다: ' + err.message);
   }
 }
-
+ 
 // ---------- OKX WebSocket: 실시간 ----------
 function closeWS() {
   clearInterval(pingTimer);
@@ -240,7 +240,7 @@ function scheduleRender() {
   if (renderTimer) return;
   renderTimer = setTimeout(() => { renderTimer = 0; render(); }, 250);
 }
-
+ 
 // ---------- 지표 계산 (파인 스크립트와 같은 방식) ----------
 function donchian(p) {
   const n = candles.length, hh = new Array(n).fill(null), ll = new Array(n).fill(null);
@@ -279,7 +279,7 @@ function futureSeries(vals, total) {
   out[n - 1 + vals.length] = vals[vals.length - 1];
   return out;
 }
-
+ 
 // ---------- 그리기 ----------
 const fmtP = v => v == null ? '-' : (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
 const pad = x => String(x).padStart(2, '0');
@@ -288,17 +288,17 @@ function fmtT(t) {
   return ms >= 864e5 ? `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
                      : `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-
+ 
 function render() {
   const n = candles.length; if (!n) return;
   const ms = tfInfo()[2], total = n + futureLen(), sh = S.show, last = candles[n - 1], d = I();
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
-
+ 
   const dc = d.p.map(donchian);                    // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
   const s200 = sma(d.smaLen);
-
+ 
   // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
   const [bh, bl] = dc[d.bg] || dc[1];
   const bg = []; let tu = false, td = false;
@@ -308,14 +308,14 @@ function render() {
     if (candles[i].l <= bl[i]) { td = true; tu = false; }
     bg.push([i, bh[i], bl[i], tu ? 1 : td ? 2 : 0]);
   }
-
+ 
   // 시세 표시
   const prev = n > 1 ? candles[n - 2].c : last.o;
   const ch = (last.c - prev) / prev * 100, dir = ch >= 0 ? 'up' : 'down';
   $('qPrice').textContent = fmtP(last.c); $('qPrice').className = 'price ' + dir;
   $('qChg').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'; $('qChg').className = 'chg ' + dir;
   document.title = `${fmtP(last.c)} ${S.inst} · 돈치안`;
-
+ 
   const line = (name, data, color, width, on, extra) => Object.assign({
     name, type:'line', data: on ? data : [], showSymbol:false, step:'middle', connectNulls:false,
     lineStyle:{ color, width }, itemStyle:{ color }, emphasis:{ disabled:true }, animation:false, z:3,
@@ -323,13 +323,13 @@ function render() {
   const fut = (name, vals, color, on) => line(name, on ? futureSeries(vals, total) : [], color, 1, on,
     { step:false, lineStyle:{ color, width:1, type:'dashed', opacity:0.55 }, silent:true, tooltip:{ show:false } });
   const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
-
+ 
   const pr = {
     h1: projection(d.p[0], true), l1: projection(d.p[0], false),
     h2: projection(d.p[1], true), l2: projection(d.p[1], false),
     h3: projection(d.p[2], true), l3: projection(d.p[2], false),
   };
-
+ 
   const series = [
     { name:'캔들', type:'candlestick', z:4, animation:false,
       data: candles.map(c => [c.o, c.c, c.l, c.h]),
@@ -361,7 +361,7 @@ function render() {
     fut('미래중간1', mid(pr.h1, pr.l1), d.up[0], sh.f1 && sh.mid),
     rulerSeries(n, last.c, sh.ruler),
   ];
-
+ 
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
@@ -393,7 +393,7 @@ function render() {
   }
   render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200 };
 }
-
+ 
 // 10% 눈금자: 현재가 기준 ±10%, 1% 눈금, 5% 굵은 선
 function rulerSeries(n, price, on) {
   const x0 = n - 1 + RULER_AHEAD, x1 = x0 + RULER_W;
@@ -423,7 +423,7 @@ function rulerSeries(n, price, on) {
       return { type:'group', children:kids, clipPath:{ type:'rect', shape:{ x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width + 70, height:params.coordSys.height } } };
     } };
 }
-
+ 
 // ---------- 가격 축 늘이기/줄이기 (트레이딩뷰 방식) ----------
 // 가격 축 위에서 위아래로 끌기 = 늘이기/줄이기, 휠 = 확대/축소, 더블클릭 = 자동 맞춤
 // 수동 상태에서는 차트 안을 위아래로 끌면 가격도 함께 이동
@@ -459,19 +459,25 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   let drag = null;
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    const w = where(e), base = yR || curRange(); if (!w || !base) return;
-    if (w === 'plot' && !yR) return;           // 자동 상태에서는 시간축 이동만
+    const w = where(e); if (!w) return;
+    // 차트 안을 끌면: 좌우는 ECharts가 시간 이동, 위아래는 여기서 가격 이동 (트레이딩뷰처럼)
+    const base = w === 'axis' ? (yR || curRange()) : yR; if (w === 'axis' && !base) return;
     drag = { w, y:e.clientY, base, h:gridRect().height };
     if (w === 'axis') { el.setPointerCapture(e.pointerId); e.preventDefault(); }
   });
   el.addEventListener('pointermove', e => {
     if (!drag) { el.style.cursor = where(e) === 'axis' ? 'ns-resize' : ''; return; }
-    const dy = e.clientY - drag.y;
+    let dy = e.clientY - drag.y;
+    if (drag.w === 'plot' && !drag.base) {     // 가격 자동 상태: 위아래로 조금 이상 끌면 그때부터 가격도 이동
+      if (Math.abs(dy) < 8) return;
+      drag.base = curRange(); drag.y = e.clientY; dy = 0; if (!drag.base) { drag = null; return; }
+    }
     if (drag.w === 'axis') scaleY(drag.base, Math.exp(dy * 0.006));    // 위로 끌면 늘어남, 아래로 끌면 줄어듦
     else { const k = (drag.base[1] - drag.base[0]) / drag.h * dy; applyY([drag.base[0] + k, drag.base[1] + k]); }
   });
   const end = () => { drag = null; };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  window.addEventListener('pointerup', end);   // 차트 밖에서 손을 떼도 끝내기
   el.addEventListener('wheel', e => {
     if (where(e) !== 'axis') return;
     e.preventDefault();
@@ -480,7 +486,7 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   el.addEventListener('dblclick', e => { if (where(e) === 'axis') applyY(null); });
 }
 $('btnAutoY').addEventListener('click', () => applyY(null));
-
+ 
 function tooltip(ps) {
   if (!ps || !ps.length) return '';
   const i = ps[0].dataIndex, c = candles[i], k = render.cache, d = I(), p = d.p;
@@ -495,7 +501,7 @@ function tooltip(ps) {
     + row('SMA' + d.smaLen, k.s200[i], d.smaCol)
     + row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2]) + '</div>';
 }
-
+ 
 // ---------- 그리기 도구 (추세선, 수평선, 피보나치) ----------
 // 점은 {t: 시각(ms), p: 가격}으로 저장 → 확대/이동/가격축 조정, 다른 시간 단위에서도 같은 자리에 표시
 // 종목별로 브라우저에 저장 (트레이딩뷰처럼 시간 단위끼리 공유)
@@ -550,7 +556,7 @@ function cloudSaveDrawings() {
 }
 function saveDrawings() { writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }
 function changed() { ver++; drawRefresh(); }
-
+ 
 // 시각 ↔ 봉 위치(소수 가능)
 function tToIdx(t) {
   const n = candles.length, ms = tfInfo()[2];
@@ -581,7 +587,7 @@ function view() {
 }
 function evXY(e) { const b = ov.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
 const esc = c => String(c).replace(/[^#0-9a-fA-F]/g, '');
-
+ 
 // 알람이 켜진 선 옆에 작은 종 표시
 const bellSVG = (x, y, col) => `<g transform="translate(${x},${y})"><rect width="16" height="16" rx="4" fill="#0e1116" stroke="${col}"/><path d="M8 3.5c-2 0-3 1.4-3 3.2V9l-1 1.6h8L11 9V6.7c0-1.8-1-3.2-3-3.2zM6.8 12a1.2 1.2 0 0 0 2.4 0" fill="none" stroke="#ffd54f" stroke-width="1.2"/></g>`;
 function shapeSVG(d, i, V, preview) {
@@ -641,7 +647,7 @@ function drawRefresh() {
   ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>`;
 }
 chart.on('rendered', drawRefresh);
-
+ 
 function setTool(t) {
   tool = t; pending = null;
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t);
@@ -662,7 +668,7 @@ $('dClear').addEventListener('click', () => {
   clearTimeout(clearArm); clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기';
   drawings = []; sel = -1; saveDrawings(); changed();
 });
-
+ 
 ov.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const V = view(); if (!V) return;
@@ -704,7 +710,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
   if (e.key === 'Escape') { sel = -1; setTool('cursor'); }
 });
-
+ 
 // ---------- 설정 대화상자 (지표 설정, 피보나치 설정) ----------
 const dlg = $('dlg');
 let dlgH = {};
@@ -722,7 +728,7 @@ $('dlgBody').addEventListener('input', () => dlgH.live && dlgH.live());
 $('dlgBody').addEventListener('change', () => dlgH.live && dlgH.live());
 $('dlgBody').addEventListener('click', e => dlgH.click && dlgH.click(e));
 const num = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
-
+ 
 // 지표 설정: 채널 기간·색·굵기, 배경 기준 채널, SMA
 function indForm(d) {
   return `<table class="dt"><thead><tr><th>채널</th><th>기간</th><th>상단 색</th><th>하단 색</th><th>굵기</th></tr></thead><tbody>`
@@ -758,7 +764,7 @@ function openInd() {
   });
 }
 $('toggles').addEventListener('click', e => { if (e.target.id === 'btnInd') openInd(); });
-
+ 
 // 피보나치 설정: 레벨 추가·삭제·켜기/끄기·색, 가격/레벨 표시, 배경, 좌우 연장, 뒤집기
 function fibForm(F) {
   const ck = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
@@ -802,7 +808,7 @@ function openFib(i) {
 $('dSet').addEventListener('click', () => {
   if (sel >= 0 && drawings[sel] && drawings[sel].type === 'fib') openFib(sel); else openFib(null);
 });
-
+ 
 // ---------- 알람 (추세선·수평선 이탈 → 화면 알림 + 텔레그램) ----------
 // 로그인함: 서버가 1분마다 검사해 각자 연결한 텔레그램으로 보냄 (페이지를 닫아도 동작)
 // 로그인 안 함: 이 페이지가 열려 있는 동안만, 이 브라우저에 넣은 봇으로 보냄
@@ -814,7 +820,7 @@ let tgLink = null;                 // 로그인 사용자의 텔레그램 연결
 const firedOnce = new Set();       // 로그인 상태에서 이미 화면에 띄운 '한 번만' 알람 (서버가 끄면 반영)
 const syncTimers = new Map();
 let syncMsg = '';
-
+ 
 // 이 종목의 알람선 전체를 계정(서버)에 저장 → 서버가 1분마다 검사
 function syncAlerts() {
   if (!user || !sbc) return;
@@ -854,11 +860,11 @@ async function pullServerState() {
   if (ch) { writeLocal(); cloudSaveDrawings(); initAlerts(); changed(); }
 }
 setInterval(() => { if (user && !document.hidden) pullServerState(); }, 60000);
-
+ 
 const aState = new Map();          // 선마다 직전에 가격이 선의 위(1)/아래(-1) 어느 쪽이었는지
 const aLast = new Map();           // '매번' 알람의 마지막 발송 시각 (1분 간격)
 let alertLog = []; try { alertLog = JSON.parse(localStorage.getItem('okxalertlog') || '[]'); } catch {}
-
+ 
 function lineAt(d, t) {            // 시각 t에서 선의 가격 (없으면 null)
   if (d.type === 'hline') return d.p;
   if (d.type !== 'trend') return null;
@@ -945,7 +951,7 @@ function beep() {
     o.start(); o.stop(actx.currentTime + 0.35);
   } catch {}
 }
-
+ 
 // 선 하나의 알람 설정
 function tgStatusText() {
   if (user) return tgLink && tgLink.linked ? `서버가 내 텔레그램(${escH(tgLink.name || '연결됨')})으로 보냄` : '연결 안 됨 (설정 ▾ → "알람·텔레그램"에서 연결)';
@@ -978,7 +984,7 @@ function openAlert(i) {
     },
   });
 }
-
+ 
 // ---------- 로그인 / 로그아웃 ----------
 async function login() {
   if (!sbc) return;
@@ -1045,7 +1051,7 @@ async function fnCall(action) {             // 서버 함수 호출 (로그인 �
   return data;
 }
 const randCode = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return [...a].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[x % 56]).join(''); };
-
+ 
 // 알람·텔레그램 창: 로그인·텔레그램 연결, 알람 목록, 최근 알람
 function tgForm() {
   const t = TG();
@@ -1174,17 +1180,18 @@ $('btnLogin').addEventListener('click', () => {
   });
 });
 updateWho();
-
+ 
 $('dAlert').addEventListener('click', () => {
   const d = drawings[sel];
   if (d && (d.type === 'trend' || d.type === 'hline')) openAlert(sel); else openTg();
 });
 $('btnTg').addEventListener('click', openTg);
-
+ 
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && candles.length && (!ws || ws.readyState > 1)) openWS(gen);
 });
-
+ 
 reload();
 }
+ 
