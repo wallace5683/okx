@@ -10,8 +10,8 @@ select cron.schedule(
   '* * * * *',
   $$
   select net.http_post(
-    url := 'https://YOUR_PROJECT_REF.supabase.co/functions/v1/okx-alerts',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-okx-key', 'YOUR_ALERT_KEY'),
+    url := 'https://yumzhqaqiilfjpaikchv.supabase.co/functions/v1/okx-alerts',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-okx-key', 'lSYQmz9DOpXFr7faHNjbKAtWU04ZovPg1C8snVLG'),
     body := '{"action":"check"}'::jsonb,
     timeout_milliseconds := 20000
   );
