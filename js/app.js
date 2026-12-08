@@ -30,12 +30,14 @@ const IND_DEF = {
   smaLen:200, smaCol:'#F23645',
 };
  
-const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000, ind:IND_DEF,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:3000, ind:IND_DEF,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
+const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
 let S;
 try {
   S = Object.assign({}, structuredClone(DEF), JSON.parse(localStorage.getItem('okxdc') || '{}'));
   S.show = Object.assign({}, DEF.show, S.show);
+  if (!BAR_OPTS.includes(+S.bars)) S.bars = 3000;
   S.ind = Object.assign(structuredClone(IND_DEF), S.ind);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
@@ -1225,7 +1227,7 @@ async function cloudLoadSettings() {
   if (v && Object.keys(v).length) {
     if (v.inst) S.inst = v.inst;
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
-    if (v.bars) S.bars = +v.bars;
+    if (v.bars) S.bars = BAR_OPTS.includes(+v.bars) ? +v.bars : 3000;
     if (v.show) S.show = Object.assign({}, DEF.show, v.show);
     if (v.ind) S.ind = Object.assign(structuredClone(IND_DEF), v.ind);
     if (v.fibdef && Array.isArray(v.fibdef.levels)) try { localStorage.setItem('okxfibdef', JSON.stringify(v.fibdef)); } catch {}
