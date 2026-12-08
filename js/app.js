@@ -598,6 +598,11 @@ function view() {
 function evXY(e) { const b = ov.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
 const esc = c => String(c).replace(/[^#0-9a-fA-F]/g, '');
  
+// 기간 글자: 2일 3시간, 3시간 45분, 45분
+function durText(ms) {
+  const m = Math.round(ms / 60000), dd = Math.floor(m / 1440), hh = Math.floor(m % 1440 / 60), mm = m % 60;
+  return dd ? `${dd}일${hh ? ' ' + hh + '시간' : ''}` : hh ? `${hh}시간${mm ? ' ' + mm + '분' : ''}` : `${mm}분`;
+}
 // 알람이 켜진 선 옆에 작은 종 표시
 const bellSVG = (x, y, col) => `<g transform="translate(${x},${y})"><rect width="16" height="16" rx="4" fill="#0e1116" stroke="${col}"/><path d="M8 3.5c-2 0-3 1.4-3 3.2V9l-1 1.6h8L11 9V6.7c0-1.8-1-3.2-3-3.2zM6.8 12a1.2 1.2 0 0 0 2.4 0" fill="none" stroke="#ffd54f" stroke-width="1.2"/></g>`;
 function shapeSVG(d, i, V, preview) {
@@ -613,8 +618,32 @@ function shapeSVG(d, i, V, preview) {
     out += handle((g.x + R) / 2, y, 0);
     return out;
   }
+  if (d.type === 'pen') {                                       // 펜: 자유 곡선
+    const pts = (d.pts || []).map(q => `${V.X(q.t).toFixed(1)},${V.Y(q.p).toFixed(1)}`).join(' ');
+    out += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${on ? 3 : 2}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if (!preview) out += `<polyline class="hit" data-i="${i}" points="${pts}"/>`;
+    return out;
+  }
   const x1 = V.X(d.a.t), y1 = V.Y(d.a.p), x2 = V.X(d.b.t), y2 = V.Y(d.b.p);
-  if (d.type === 'trend') {
+  if (d.type === 'range') {                                     // 날짜·가격 범위: 가격 변화, 봉 수, 기간
+    const L = Math.min(x1, x2), Rr = Math.max(x1, x2), T = Math.min(y1, y2), B = Math.max(y1, y2);
+    const up = d.b.p >= d.a.p, c = up ? '#2962ff' : '#f23645', mx = (L + Rr) / 2, my = (T + B) / 2;
+    const dp = d.b.p - d.a.p, pct = d.a.p ? dp / d.a.p * 100 : 0, sg = dp >= 0 ? '+' : '-';
+    const bars = Math.round(tToIdx(d.b.t) - tToIdx(d.a.t)), span = durText(Math.abs(d.b.t - d.a.t));
+    const arrow = (xa, ya, xb, yb) => { const a = Math.atan2(yb - ya, xb - xa), k = 7;
+      return `<line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="${c}" stroke-width="1.5"/>`
+        + `<path d="M${xb},${yb} L${xb - k * Math.cos(a - 0.45)},${yb - k * Math.sin(a - 0.45)} L${xb - k * Math.cos(a + 0.45)},${yb - k * Math.sin(a + 0.45)}Z" fill="${c}"/>`; };
+    out += `<rect x="${L}" y="${T}" width="${Math.max(1, Rr - L)}" height="${Math.max(1, B - T)}" fill="${c}" fill-opacity="0.15" stroke="${c}" stroke-opacity="0.6"/>`;
+    if (Math.abs(y2 - y1) > 10) out += arrow(mx, y1, mx, y2);
+    if (Math.abs(x2 - x1) > 10) out += arrow(x1, my, x2, my);
+    const t1 = `${sg}${fmtP(Math.abs(dp))} (${sg}${Math.abs(pct).toFixed(2)}%)`, t2 = `${Math.abs(bars)}봉 · ${span}`;
+    const w = Math.max(t1.length, t2.length * 1.25) * 6.8 + 16, ly = up ? T - 42 : B + 6;
+    out += `<rect x="${mx - w / 2}" y="${ly}" width="${w}" height="36" rx="4" fill="${c}"/>`
+      + `<text x="${mx}" y="${ly + 15}" fill="#fff" text-anchor="middle">${t1}</text>`
+      + `<text x="${mx}" y="${ly + 30}" fill="#fff" text-anchor="middle">${t2}</text>`;
+    if (!preview) out += `<polyline class="hit" data-i="${i}" points="${L},${T} ${Rr},${T} ${Rr},${B} ${L},${B} ${L},${T}"/>`
+      + `<rect class="hitfill" data-i="${i}" x="${L}" y="${T}" width="${Math.max(1, Rr - L)}" height="${Math.max(1, B - T)}"/>`;
+  } else if (d.type === 'trend') {
     let ex = x2, ey = y2;
     if (d.extR && x2 !== x1) { ex = x2 > x1 ? R : g.x; ey = y2 + (y2 - y1) / (x2 - x1) * (ex - x2); }   // 오른쪽(끝점 방향)으로 연장
     out += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${on?2:1.5}"/>`;
@@ -698,11 +727,17 @@ ov.addEventListener('pointerdown', e => {
     return;
   }
   const pt = V.pt(x, y);
+  if (tool === 'pen') { pending = { type:'pen', pts:[pt], color:drawColor, lx:x, ly:y }; ov.setPointerCapture(e.pointerId); changed(); return; }
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); changed(); return; }
   pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 });
 window.addEventListener('pointermove', e => {
+  if (pending && pending.type === 'pen') {                       // 펜: 누른 채로 움직이는 동안 점 추가
+    const V = view(); if (!V) return; const [x, y] = evXY(e);
+    if (Math.hypot(x - pending.lx, y - pending.ly) < 3) return;
+    pending.lx = x; pending.ly = y; pending.pts.push(V.pt(x, y)); changed(); return;
+  }
   if (pending) { const V = view(); if (!V) return; const [x, y] = evXY(e); pending.b = V.pt(x, y); changed(); return; }
   if (!dragD) return;
   const V = dragD.V, [x, y] = evXY(e), d = drawings[dragD.i], o = dragD.orig;
@@ -710,12 +745,20 @@ window.addEventListener('pointermove', e => {
   const dp = V.pt(x, y).p - V.pt(dragD.x, dragD.y).p, di = (x - dragD.x) / V.step;
   const mv = q => ({ t: idxToT(tToIdx(q.t) + di), p: q.p + dp });
   if (d.type === 'hline') d.p = o.p + dp;
+  else if (d.type === 'pen') d.pts = o.pts.map(mv);
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
   else { d.a = mv(o.a); d.b = mv(o.b); }
   changed();
 });
-window.addEventListener('pointerup', () => { if (dragD) { dragD = null; saveDrawings(); } });
+window.addEventListener('pointerup', () => {
+  if (pending && pending.type === 'pen') {                       // 펜 한 획 끝 (펜 도구는 그대로 유지)
+    const d = pending; pending = null; delete d.lx; delete d.ly;
+    if (d.pts.length > 1) { drawings.push(d); saveDrawings(); }
+    changed(); return;
+  }
+  if (dragD) { dragD = null; saveDrawings(); }
+});
 $('chart').addEventListener('pointerdown', () => { if (sel >= 0 && tool === 'cursor') { sel = -1; changed(); } });
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
