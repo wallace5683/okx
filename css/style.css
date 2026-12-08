@@ -89,11 +89,9 @@ input[type=color]{width:36px;height:28px;border:1px solid var(--line);border-rad
 .steps{margin:0;padding-left:20px;font-size:14px;line-height:1.7}
 .steps code{background:var(--bg);padding:1px 5px;border-radius:4px}
 .log{margin:0;padding-left:18px;font-size:13px;color:var(--ink)}
-.foot{color:var(--mute);font-size:12px;padding:4px 14px;border-top:1px solid var(--line)}
 @media(max-width:600px){
   .price{font-size:17px}
   #inst{width:150px}
-  .foot{display:none}
 }
 /* 로그인 버튼, 텔레그램 열기 링크 */
 .gear.acct{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
