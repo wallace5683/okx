@@ -1,7 +1,8 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v5 (피보나치 레벨 + 돈치안 갱신 알람)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6 (피보나치 레벨 + 돈치안 갱신 알람 + 매수·매도 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
+// - action "signal": 로그인한 누구나. 매수·매도 신호를 텔레그램 연결한 사람들에게 보냄 (보낸 사람 받기를 끈 사람은 빼고, 실제 주문 없음)
 // 필요한 Secrets: TELEGRAM_TOKEN, ALERT_KEY  (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY는 자동으로 있음)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -25,7 +26,7 @@ type Row = {
   b_t: number | null; b_p: number | null; p: number | null; ext_r: boolean; dir: string; basis: string;
   tf: string | null; repeat: string; memo: string; enabled: boolean;
   last_side: number | null; last_bar: number | null; last_fired: string | null; updated_at: string | null;
-  label: string | null; dc_p: number | null; dc_side: string | null;
+  label: string | null; dc_p: number | null; dc_side: string | null; shared?: boolean | null;
 };
 
 const fmt = (v: number) => (v >= 1000 ? v.toFixed(1) : v >= 1 ? v.toFixed(3) : v.toPrecision(4));
@@ -155,6 +156,25 @@ async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[
   return fired;
 }
 
+// 공유한 알람: 보낸 사람의 알람을 받기로 한 다른 사람들에게도 보냄
+type ShareCtx = { chats: { user_id: string; chat_id: number }[]; off: Set<string>; names: Map<string, string> };
+async function shareCtx(rows: Row[]): Promise<ShareCtx | null> {
+  if (!rows.some((r) => r.shared)) return null;
+  try {
+    const { data: links } = await sb.from("tg_links").select("user_id, chat_id").not("chat_id", "is", null);
+    const { data: offs } = await sb.from("share_prefs").select("user_id, sender_id").eq("alert", false);
+    const { data: ps } = await sb.from("profiles").select("user_id, name");
+    return { chats: (links ?? []) as ShareCtx["chats"], off: new Set((offs ?? []).map((o) => o.sender_id + ":" + o.user_id)),
+      names: new Map((ps ?? []).map((p) => [p.user_id, p.name])) };
+  } catch { return null; }
+}
+async function fanout(ctx: ShareCtx | null, r: Row, text: string) {
+  if (!ctx || !r.shared) return;
+  const who = ctx.names.get(r.user_id) || "다른 사람";
+  const to = [...new Set(ctx.chats.filter((l) => l.user_id !== r.user_id && !ctx.off.has(r.user_id + ":" + l.user_id)).map((l) => l.chat_id))];
+  await Promise.all(to.map((c) => tgSend(c, `[공유 알람 · ${who}]\n` + text)));
+}
+
 async function check() {
   const { data, error } = await sb.from("alert_lines").select("*").eq("enabled", true).limit(5000);
   if (error) throw error;
@@ -164,6 +184,7 @@ async function check() {
   const { data: links } = await sb.from("tg_links").select("user_id, chat_id").in("user_id", users).not("chat_id", "is", null);
   const chatOf = new Map((links ?? []).map((l) => [l.user_id, l.chat_id]));
   const errors: string[] = [];
+  const sctx = await shareCtx(rows);
   const dcFired = await checkDc(rows.filter((r) => r.kind === "dc"), chatOf, errors);
   const lineRows = rows.filter((r) => r.kind !== "dc");
 
@@ -230,6 +251,7 @@ async function check() {
         const text = `[OKX 알람] ${title}\n가격 ${fmt(q.c)} / 선 ${fmt(l)}${brief}\n기준 ${r.basis === "close" ? r.tf + " 봉 마감" : "실시간 가격"}`
           + (r.memo ? `\n메모: ${r.memo}` : "") + `\n시각 ${kst()}`;
         const res = await tgSend(chatOf.get(r.user_id), text);
+        await fanout(sctx, r, text);
         await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title + " · " + fmt(q.c), result: res });
         upd.last_fired = new Date().toISOString();
         if (r.repeat !== "every") upd.enabled = false;
@@ -251,6 +273,45 @@ async function userOf(req: Request) {
 async function linkOf(uid: string) {
   const { data } = await sb.from("tg_links").select("chat_id, tg_name").eq("user_id", uid).maybeSingle();
   return data;
+}
+
+// ---------- 매수·매도 신호 (누구나 → 받기를 켜 둔 사람들) ----------
+async function signal(user: { id: string; email?: string; user_metadata?: Record<string, unknown> }, b: Record<string, unknown>): Promise<[unknown, number]> {
+  const side = b.side === "buy" || b.side === "sell" ? b.side : null;
+  const inst = String(b.inst ?? "").toUpperCase();
+  const tf = String(b.tf ?? "");
+  if (!side || !/^[A-Z0-9]{1,15}(-[A-Z0-9]{1,15}){1,3}$/.test(inst)) return [{ error: "신호 내용이 올바르지 않습니다" }, 400];
+  const memo = String(b.memo ?? "").slice(0, 200);
+  const target = b.target === "" || b.target == null ? null : Number(b.target);
+  if (target != null && !(isFinite(target) && target > 0)) return [{ error: "가격이 올바르지 않습니다" }, 400];
+  // 같은 신호를 실수로 두 번 누른 것 막기 (15초 안에 같은 종목·같은 방향)
+  const since = new Date(Date.now() - 15000).toISOString();
+  const { count: dup } = await sb.from("signals").select("id", { count: "exact", head: true })
+    .eq("user_id", user.id).eq("inst", inst).eq("side", side).gte("at", since);
+  if (dup) return [{ error: "방금 같은 신호를 보냈습니다. 15초 뒤에 다시 보낼 수 있어요" }, 429];
+  let price: number | null = null;
+  try { price = +(await okx(`/api/v5/market/ticker?instId=${inst}`))[0].last; } catch { price = null; }
+  const { data: links } = await sb.from("tg_links").select("user_id, chat_id").not("chat_id", "is", null);
+  const { data: offs } = await sb.from("share_prefs").select("user_id").eq("sender_id", user.id).eq("tg", false);
+  const off = new Set((offs ?? []).map((o) => o.user_id));
+  const chats = [...new Set((links ?? []).filter((l) => !off.has(l.user_id)).map((l) => l.chat_id))];
+  const { data: prof } = await sb.from("profiles").select("name").eq("user_id", user.id).maybeSingle();
+  const meta = user.user_metadata ?? {};
+  const who = String(prof?.name || meta.name || meta.full_name || (user.email ?? "").split("@")[0] || "누군가").slice(0, 40);
+  const head = side === "buy" ? "🟢 매수 신호" : "🔴 매도 신호";
+  const text = [
+    `${head}  ${inst}${BAR[tf] ? ` (${tf})` : ""}`,
+    `보낸 사람: ${who}`,
+    `현재가: ${price != null && isFinite(price) ? fmt(price) : "확인 실패"}`,
+    target != null ? `가격: ${fmt(target)}` : "",
+    memo ? `메모: ${memo}` : "",
+    `시각: ${kst()}`,
+    "※ 신호 공유입니다. 실제 주문은 각자 판단으로 하세요. 받기 끄기: 차트 → 설정 ▾ → 공유 설정",
+  ].filter(Boolean).join("\n");
+  const res = await Promise.all(chats.map((c) => tgSend(c, text)));
+  const sent = res.filter((r) => r === "보냄").length;
+  await sb.from("signals").insert({ user_id: user.id, inst, tf: BAR[tf] ? tf : null, side, price, target, memo, sent, total: chats.length });
+  return [{ ok: true, sent, total: chats.length, price }, 200];
 }
 
 Deno.serve(async (req) => {
@@ -280,6 +341,7 @@ Deno.serve(async (req) => {
         const link = await linkOf(user.id);
         return json({ linked: !!link?.chat_id, name: link?.tg_name ?? "" });
       }
+      case "signal": return json(...(await signal(user, b)));
       default: return json({ error: "알 수 없는 요청" }, 400);
     }
   } catch (e) {

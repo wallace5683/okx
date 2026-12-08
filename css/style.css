@@ -129,3 +129,22 @@ body.touch .tools button,body.touch .tools .color{width:40px;height:40px}
   #dlgBody input[type=color]{width:40px;height:34px}
   .dlgb button{min-height:42px;padding:8px 14px}
 }
+/* 매수·매도 신호 버튼 (마스터만 보임) */
+.gear.sig{font-weight:600}
+.gear.sig.buy,.dlgb .pri.sig.buy{border-color:var(--up);color:var(--up)}
+.gear.sig.sell,.dlgb .pri.sig.sell{border-color:var(--down);color:var(--down)}
+.dlgb .pri.sig.buy{background:var(--up);color:#04161a}
+.dlgb .pri.sig.sell{background:var(--down);color:#fff}
+.sigHead{font-size:16px;font-weight:600;margin:4px 0 8px}
+.sigHead.buy{color:var(--up)}.sigHead.sell{color:var(--down)}
+@media(max-width:600px){.gear.sig{padding:6px 9px}}
+/* 공유 */
+#draw .bytag text{font:11px "IBM Plex Sans KR",sans-serif}
+#draw .other *{pointer-events:none}
+#selbar button[aria-pressed=true]{background:var(--accent);color:#04161a}
+.tools{max-height:calc(100% - 20px);overflow-y:auto;scrollbar-width:none}
+#sgT{width:170px}
+@media(max-width:600px){
+  .top{flex-wrap:wrap;gap:8px}
+  .quote{flex:1 1 100%}
+}

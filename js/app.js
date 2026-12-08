@@ -543,8 +543,8 @@ const writeLocal = () => { try { localStorage.setItem(dKey(), JSON.stringify(dra
 let dGen = 0, dDirty = false;
 const dSaveTimers = new Map();
 function loadDrawings() {
-  drawings = readLocal(dKey()); sel = -1; pending = null; initAlerts(); changed();
-  if (user) cloudLoadDrawings();
+  drawings = readLocal(dKey()); sel = -1; pending = null; initAlerts(); others = []; changed();
+  if (user) { cloudLoadDrawings(); loadOthers(); }
 }
 async function cloudLoadDrawings() {
   const my = ++dGen, inst = S.inst, uid0 = user.id; dDirty = false;
@@ -567,10 +567,11 @@ function cloudSaveDrawings() {
     dSaveTimers.delete(inst);
     const { error } = await sbc.from('drawings').upsert({ user_id:uid0, inst, items, updated_at:new Date().toISOString() }, { onConflict:'user_id,inst' });
     if (error) toast('그림 저장 실패: ' + errText(error), false);
+    else if (user && user.id === uid0) cloudSaveShared(inst, items);   // 공유를 모두 끄거나 지우면 빈 목록으로 덮어씀
   }, 800));
 }
 function saveDrawings() { writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }
-function changed() { ver++; drawRefresh(); }
+function changed() { ver++; drawRefresh(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
  
 // 시각 ↔ 봉 위치(소수 가능)
 function tToIdx(t) {
@@ -683,6 +684,15 @@ function shapeSVG(d, i, V, preview) {
   out += handle(x1, y1, 'a') + handle(x2, y2, 'b');
   return out;
 }
+// 그림 옆 작은 이름표 (공유한 사람 / 내 공유 표시)
+function byTag(d, V, text, other) {
+  const g = V.g; let x, y;
+  if (d.type === 'hline') { x = g.x + 6; y = V.Y(d.p) - 6; }
+  else if (d.type === 'pen') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
+  else { x = V.X(d.a.t); y = V.Y(d.a.p) - 8; }
+  const t = (other ? '👤 ' : '⇪ ') + text, w = t.length * 7 + 10;
+  return `<g class="bytag"><rect x="${x}" y="${y - 13}" width="${w}" height="16" rx="3" fill="#0e1116" fill-opacity="0.85" stroke="${esc(d.color || '#888')}"/><text x="${x + 5}" y="${y - 1}" fill="#d7dde5">${escH(t)}</text></g>`;
+}
 function drawRefresh() {
   let V; try { V = view(); } catch { V = null; }
   if (!V || !V.yr) { ov.innerHTML = ''; lastKey = ''; return; }
@@ -690,7 +700,9 @@ function drawRefresh() {
   if (key === lastKey) return;
   lastKey = key;
   const g = V.g;
-  let body = drawings.map((d, i) => shapeSVG(d, i, V, false)).join('');
+  // 다른 사람이 공유한 그림 (보기 전용, 흐리게 + 이름)
+  let body = others.map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
+  body += drawings.map((d, i) => shapeSVG(d, i, V, false) + (d.shared ? byTag(d, V, '공유', false) : '')).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
   if (guide) {                                                   // 터치로 그리는 중: 손가락에 가려도 위치가 보이게 십자 안내선
     const R = g.x + g.width, gy = Math.max(g.y, Math.min(g.y + g.height, guide.y)), gx = Math.max(g.x, Math.min(R, guide.x));
@@ -705,7 +717,8 @@ const SB_ICON = {
   set:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
   alert:'<svg viewBox="0 0 24 24"><path d="M12 4c-3 0-5 2.2-5 5v4l-2 3h14l-2-3V9c0-2.8-2-5-5-5zM10 19a2 2 0 0 0 4 0"/></svg>',
   del:'<svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>',
-  close:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>' };
+  close:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  share:'<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>' };
 let selBarKey = '';
 function setTouchUI(on) { if (touchUI === on) return; touchUI = on; document.body.classList.toggle('touch', on); lastKey = ''; changed(); }
 document.body.classList.toggle('touch', touchUI);
@@ -718,10 +731,12 @@ function placeSelBar(V) {
     const b = (k, t, label) => `<button type="button" data-sb="${k}" title="${t}">${SB_ICON[k] || ''}${label ? `<span>${label}</span>` : ''}</button>`;
     selBar.innerHTML = (d.type === 'fib' ? b('set', '피보나치 설정', '설정') : '')
       + (['trend', 'hline', 'fib'].includes(d.type) ? b('alert', '알람', '알람') : '')
+      + b('share', '공유 켜기/끄기', '공유')
       + `<label class="sbc" title="선 색"><input type="color" data-sb="color" value="${esc(d.color || drawColor)}"></label>`
       + b('del', '지우기', '') + b('close', '선택 해제', '');
   }
   selBar.hidden = false;
+  const shb = selBar.querySelector('[data-sb=share]'); if (shb) shb.setAttribute('aria-pressed', !!d.shared);
   // 그림의 위쪽 끝 위에 띄우고, 자리가 없으면 아래쪽에
   const g = V.g, ys = [], xs = [];
   if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(g.x + g.width / 2); }
@@ -742,6 +757,7 @@ selBar.addEventListener('click', e => {
   if (k.dataset.sb === 'set') openFib(i);
   else if (k.dataset.sb === 'alert') openAlert(i);
   else if (k.dataset.sb === 'del') deleteSel();
+  else if (k.dataset.sb === 'share') toggleShare();
   else if (k.dataset.sb === 'close') { sel = -1; changed(); }
 });
 selBar.addEventListener('input', e => {
@@ -865,6 +881,7 @@ let dlgH = {};
 function dlgOpen(title, html, h) {
   $('dlgTitle').textContent = title; $('dlgBody').innerHTML = html; dlgH = h;
   $('dlgSaveDef').hidden = !h.saveDef; $('dlgReset').hidden = !h.reset;
+  const ok = $('dlgOk'); ok.textContent = h.okText || '확인'; ok.classList.remove('sig', 'buy', 'sell'); if (h.okClass) ok.classList.add(...h.okClass);
   if (!dlg.open) dlg.showModal();
 }
 $('dlgOk').addEventListener('click', () => { dlgH.ok && dlgH.ok(); dlgH = {}; dlg.close(); });
@@ -991,7 +1008,7 @@ function syncAlerts() {
     p:kind === 'trend' ? null : line.p, ext_r:kind === 'trend' && !!d.extR,
     dir:['up', 'down'].includes(A.dir) ? A.dir : 'any', basis:A.basis === 'close' ? 'close' : 'price',
     tf:A.tf || null, repeat:A.repeat === 'every' ? 'every' : 'once',
-    memo:String(A.memo || '').slice(0, 80), enabled:!!A.on }));
+    memo:String(A.memo || '').slice(0, 80), enabled:!!A.on, shared:!!d.shared }));
   clearTimeout(syncTimers.get(inst));
   syncTimers.set(inst, setTimeout(async () => {
     syncTimers.delete(inst);
@@ -1003,8 +1020,12 @@ function syncAlerts() {
       if (gone.length) { const { error } = await sbc.from('alert_lines').delete().eq('user_id', uid0).eq('inst', inst).in('id', gone); if (error) throw error; }
       if (rows.length) {
         let { error } = await sbc.from('alert_lines').upsert(rows, { onConflict:'user_id,id' });
+        if (error && /shared/i.test(errText(error))) {                     // update-3.sql 전: 공유 표시 없이 저장
+          ({ error } = await sbc.from('alert_lines').upsert(rows.map(({ shared, ...r }) => r), { onConflict:'user_id,id' }));
+          if (!error && rows.some(r => r.shared)) toast('알람 공유를 쓰려면 Supabase에서 update-3.sql을 실행해 주세요', false);
+        }
         if (error && /label|kind_check|column/i.test(errText(error))) {   // 서버에 update-2.sql을 아직 안 돌린 경우: 예전 방식으로 저장
-          const old = rows.filter(r => r.kind === 'trend' || r.kind === 'hline').map(({ label, ...r }) => r);
+          const old = rows.filter(r => r.kind === 'trend' || r.kind === 'hline').map(({ label, shared, ...r }) => r);
           ({ error } = old.length ? await sbc.from('alert_lines').upsert(old, { onConflict:'user_id,id' }) : { error:null });
           if (!error && old.length < rows.length) toast('피보나치 알람을 쓰려면 Supabase에서 update-2.sql을 실행해 주세요', false);
         }
@@ -1200,8 +1221,123 @@ async function refreshTgLink() {
   const { data } = await sbc.from('tg_links').select('chat_id, tg_name').eq('user_id', user.id).maybeSingle();
   tgLink = { linked:!!(data && data.chat_id), name:(data && data.tg_name) || '' };
 }
+// ---------- 서로 공유하기: 매수·매도 신호, 그림 공유, 받기 설정 (update-3.sql 필요) ----------
+let people = new Map(), prefs = new Map(), others = [], shareTimer = 0;   // people: user_id → 이름, prefs: 보낸 사람 → {tg, chart}
+const pref = uid => Object.assign({ tg:true, alert:true, chart:true }, prefs.get(uid) || {});
+const nameOf = uid => people.get(uid) || '이름 없음';
+function showSigButtons() { $('btnBuy').hidden = $('btnSell').hidden = !user; }
+async function loadPeople() {
+  if (!user) return;
+  try {
+    const [{ data: ps }, { data: pf }] = await Promise.all([
+      sbc.from('profiles').select('user_id, name'), sbc.from('share_prefs').select('sender_id, tg, alert, chart')]);
+    people = new Map((ps || []).map(r => [r.user_id, r.name]));
+    prefs = new Map((pf || []).map(r => [r.sender_id, { tg:r.tg, alert:r.alert, chart:r.chart }]));
+    if (ps && !people.has(user.id)) {                       // 처음: 구글 이름으로 내 이름 만들기
+      const m = user.user_metadata || {}, nm = String(m.name || m.full_name || (user.email || '').split('@')[0] || '').slice(0, 40);
+      people.set(user.id, nm);
+      await sbc.from('profiles').upsert({ user_id:user.id, name:nm }, { onConflict:'user_id' });
+    }
+  } catch {}
+}
+// 다른 사람이 공유한 그림 (지금 종목만, 1분마다 새로)
+async function loadOthers() {
+  clearTimeout(shareTimer);
+  if (!user) { others = []; changed(); return; }
+  const inst = S.inst;
+  try {
+    const { data, error } = await sbc.from('shared_drawings').select('user_id, items').eq('inst', inst);
+    if (!error && inst === S.inst) {
+      others = (data || []).filter(r => r.user_id !== user.id && pref(r.user_id).chart && Array.isArray(r.items))
+        .flatMap(r => r.items.filter(d => d && d.type).map(d => ({ ...d, _by:r.user_id })));
+      changed();
+    }
+  } catch {}
+  shareTimer = setTimeout(loadOthers, 60000);
+}
+// 내 그림 중 공유를 켠 것만 올리기 (알람 설정은 빼고)
+function cloudSaveShared(inst, items) {
+  const pub = items.filter(d => d.shared).map(d => { const c = { ...d }; delete c.alert; delete c.shared; return c; });
+  sbc.from('shared_drawings').upsert({ user_id:user.id, inst, items:pub, updated_at:new Date().toISOString() }, { onConflict:'user_id,inst' })
+    .then(({ error }) => { if (error && pub.length) toast('그림 공유 저장 실패 (update-3.sql 실행했는지 확인): ' + errText(error), false); }, () => {});
+}
+function toggleShare() {
+  if (sel < 0 || !drawings[sel]) { openShare(); return; }
+  if (!user) { toast('그림을 공유하려면 먼저 로그인해 주세요', false); return; }
+  const d = drawings[sel]; d.shared = !d.shared; saveDrawings(); changed();
+  toast(d.shared ? '이 그림을 공유했어요. 다른 사람 차트에도 보입니다.' : '이 그림 공유를 껐어요.', true);
+}
+async function signalLog() {
+  try {
+    const { data, error } = await sbc.from('signals').select('at, user_id, inst, tf, side, price, target, memo, sent, total').order('at', { ascending:false }).limit(10);
+    if (error) return '<p class="hint">신호 기록을 못 불러왔어요 (update-3.sql 실행했는지 확인).</p>';
+    if (!data || !data.length) return '<p class="hint">아직 보낸 신호가 없습니다.</p>';
+    return '<table class="dt"><tbody>' + data.map(r => `<tr><td>${escH(new Date(r.at).toLocaleString('ko-KR', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }))}</td>
+      <td>${escH(nameOf(r.user_id))}</td><td style="color:${r.side === 'buy' ? 'var(--up)' : 'var(--down)'}">${r.side === 'buy' ? '매수' : '매도'}</td>
+      <td>${escH(r.inst)}${r.tf ? ' ' + escH(r.tf) : ''}</td><td>${r.price != null ? fmtP(+r.price) : ''}${r.target != null ? ' → ' + fmtP(+r.target) : ''}</td>
+      <td>${escH(r.memo || '')}</td></tr>`).join('') + '</tbody></table>';
+  } catch { return ''; }
+}
+let sigBusy = false;
+async function openSignal(side) {
+  if (!user) { toast('신호를 보내려면 먼저 로그인해 주세요', false); return; }
+  const buy = side === 'buy', name = buy ? '매수' : '매도';
+  dlgOpen(`${name} 신호 보내기`, `<p class="sigHead ${side}">${buy ? '🟢' : '🔴'} ${name} · ${escH(S.inst)} (${escH(S.tf)}) · 현재가 ${escH($('qPrice').textContent)}</p>
+    <div class="frow"><label>가격 (선택) <input type="number" id="sgT" step="any" min="0" placeholder="비우면 현재가만"></label></div>
+    <div class="frow"><label>메모 (선택) <input type="text" id="sgM" maxlength="200" placeholder="예: 48채널 하단 지지 확인"></label></div>
+    <p class="hint">확인을 누르면 텔레그램을 연결한 사람들에게 바로 갑니다 (내 신호 받기를 끈 사람은 빼고). 실제 주문은 하지 않습니다.</p>
+    <h3>최근 신호</h3><div id="sgLog"><p class="hint">불러오는 중…</p></div>`, {
+    ok: async () => {
+      if (sigBusy) return; sigBusy = true;
+      const body = { side, inst:S.inst, tf:S.tf, target:$('sgT').value.trim(), memo:$('sgM').value.trim() };
+      toast(`${name} 신호 보내는 중…`, buy);
+      try { const r = await fnCall('signal', body); toast(`${name} 신호 보냄: ${r.sent}/${r.total}명에게 텔레그램 전송`, buy); }
+      catch (e) { toast(`${name} 신호 실패: ${e.message}`, false); }
+      finally { sigBusy = false; }
+    },
+    okText:`${name} 신호 보내기`, okClass:['sig', side],
+  });
+  await loadPeople();
+  const log = await signalLog(); if ($('sgLog')) $('sgLog').innerHTML = log;
+}
+// 공유 설정: 내 이름, 사람별로 텔레그램 신호 받기 / 차트에 그림 보기
+async function openShare() {
+  if (!user) { toast('공유 기능은 로그인 후에 쓸 수 있어요', false); return; }
+  await loadPeople();
+  const rows = [...people].filter(([id]) => id !== user.id).sort((a, b) => a[1].localeCompare(b[1]));
+  dlgOpen('공유 설정', `<div class="frow"><label>내 이름 (다른 사람에게 보이는 이름) <input type="text" id="shName" maxlength="40" value="${escH(people.get(user.id) || '')}"></label></div>
+    <h3>받기 설정 (사람별로 켜고 끄기)</h3>
+    ${rows.length ? `<table class="dt"><thead><tr><th>사람</th><th>매수·매도 신호</th><th>공유 알람</th><th>차트에 그림</th></tr></thead><tbody>${rows.map(([id, nm]) => {
+      const p = pref(id); return `<tr><td>${escH(nm || '이름 없음')}</td><td><label class="ck"><input type="checkbox" data-ptg="${id}" ${p.tg ? 'checked' : ''}> 받기</label></td>
+        <td><label class="ck"><input type="checkbox" data-pal="${id}" ${p.alert ? 'checked' : ''}> 받기</label></td>
+        <td><label class="ck"><input type="checkbox" data-pch="${id}" ${p.chart ? 'checked' : ''}> 보기</label></td></tr>`; }).join('')}</tbody></table>`
+      : '<p class="hint">아직 다른 사람이 없어요. 다른 사람이 한 번 로그인하면 여기에 나옵니다.</p>'}
+    <p class="hint">내 그림 공유: 그림을 고른 뒤 왼쪽 도구의 공유 버튼을 누르면 그 그림만 다른 사람 차트에 보여요 (보기 전용). 다시 누르면 꺼집니다.
+    공유한 그림에 알람을 켜 두면, 울릴 때 다른 사람 텔레그램에도 갑니다.<br>
+    매수·매도 신호: 위쪽 매수·매도 버튼으로 보냅니다.</p>
+    <h3>최근 신호</h3><div id="sgLog"><p class="hint">불러오는 중…</p></div>`, {
+    ok: async () => {
+      const nm = $('shName').value.trim().slice(0, 40);
+      const ups = rows.map(([id]) => ({ user_id:user.id, sender_id:id,
+        tg:$('dlgBody').querySelector(`[data-ptg="${id}"]`).checked, alert:$('dlgBody').querySelector(`[data-pal="${id}"]`).checked, chart:$('dlgBody').querySelector(`[data-pch="${id}"]`).checked }));
+      try {
+        if (nm && nm !== people.get(user.id)) { const { error } = await sbc.from('profiles').upsert({ user_id:user.id, name:nm, updated_at:new Date().toISOString() }, { onConflict:'user_id' }); if (error) throw error; }
+        if (ups.length) { const { error } = await sbc.from('share_prefs').upsert(ups, { onConflict:'user_id,sender_id' }); if (error) throw error; }
+        toast('공유 설정을 저장했어요', true);
+      } catch (e) { toast('공유 설정 저장 실패 (update-3.sql 실행했는지 확인): ' + errText(e), false); }
+      await loadPeople(); loadOthers();
+    },
+  });
+  const log = await signalLog(); if ($('sgLog')) $('sgLog').innerHTML = log;
+}
+$('btnBuy').addEventListener('click', () => openSignal('buy'));
+$('btnSell').addEventListener('click', () => openSignal('sell'));
+$('btnShare').addEventListener('click', openShare);
+$('dShare').addEventListener('click', toggleShare);
+
 async function onUser() {
-  updateWho(); tgLink = null; firedOnce.clear();
+  updateWho(); tgLink = null; firedOnce.clear(); showSigButtons(); people = new Map(); prefs = new Map(); others = [];
+  if (user) loadPeople().then(loadOthers);
   if (user) {
     const before = [S.inst, S.tf, S.bars].join('|');
     await cloudLoadSettings();
@@ -1220,8 +1356,8 @@ if (sbc) {
     user = nu; setTimeout(onUser, 0);         // 이 안에서 바로 Supabase를 부르면 멈출 수 있어 한 박자 뒤에
   });
 }
-async function fnCall(action) {             // 서버 함수 호출 (로그인 토큰이 자동으로 붙음)
-  const { data, error } = await sbc.functions.invoke(CFG.functionName || 'okx-alerts', { body:{ action } });
+async function fnCall(action, extra) {      // 서버 함수 호출 (로그인 토큰이 자동으로 붙음)
+  const { data, error } = await sbc.functions.invoke(CFG.functionName || 'okx-alerts', { body:{ ...(extra || {}), action } });
   if (error) {
     let m = errText(error);
     try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch {}
