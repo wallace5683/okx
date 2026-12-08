@@ -625,6 +625,7 @@ function shapeSVG(d, i, V, preview) {
     const lv = F.levels.filter(l => l.on && isFinite(l.v)).sort((m, n) => m.v - n.v);
     const [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];          // 기본: 끝점 0, 시작점 1 (트레이딩뷰와 같음)
     const price = v => B.p + (A.p - B.p) * v;
+    const alv = d.alert && d.alert.on ? (d.alert.levels || []) : [];
     const L0 = Math.min(x1, x2), R0 = Math.max(x1, x2, L0 + 2);
     const L = F.extL ? g.x : L0, Rr = F.extR ? R : R0;
     if (F.fill) for (let k = 0; k < lv.length - 1; k++) {
@@ -638,6 +639,7 @@ function shapeSVG(d, i, V, preview) {
       if (txt) out += F.extL ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`
                              : `<text x="${L0 - 4}" y="${y + 4}" fill="${c}" text-anchor="end">${txt}</text>`;
       if (!preview) out += `<line class="hit" data-i="${i}" x1="${L}" y1="${y}" x2="${Rr}" y2="${y}"/>`;
+      if (alv.includes(l.v)) out += bellSVG(Rr - 22, y - 18, c);
     }
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/>`;
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
@@ -826,6 +828,17 @@ const escH = t => String(t).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;',
 const TG = () => { try { return JSON.parse(localStorage.getItem('okxtg') || '{}'); } catch { return {}; } };
 const tgOn = () => { const t = TG(); return !!(t.token && t.chat); };
 const ALERT_DEF = { on:true, dir:'any', basis:'price', repeat:'once', memo:'' };
+function fibPrice(d, v) { const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b]; return B.p + (A.p - B.p) * v; }
+// 알람을 볼 대상 목록: 추세선·수평선은 선 하나, 피보나치는 고른 레벨마다 수평선 하나
+function alertTargets() {
+  const out = [];
+  for (const d of drawings) {
+    const A = d.alert; if (!A || !d.id) continue;
+    if (d.type === 'fib') for (const v of A.levels || []) out.push({ id:d.id + '~' + v, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, v) }, label:'피보나치 ' + v });
+    else if (d.type === 'trend' || d.type === 'hline') out.push({ id:d.id, d, A, kind:d.type, line:d, label:d.type === 'hline' ? '수평선' : '추세선' });
+  }
+  return out;
+}
 let tgLink = null;                 // 로그인 사용자의 텔레그램 연결 {linked, name}
 const firedOnce = new Set();       // 로그인 상태에서 이미 화면에 띄운 '한 번만' 알람 (서버가 끄면 반영)
 const syncTimers = new Map();
@@ -835,23 +848,32 @@ let syncMsg = '';
 function syncAlerts() {
   if (!user || !sbc) return;
   const inst = S.inst, uid0 = user.id, T = v => v == null ? null : Math.round(v);
-  const rows = drawings.filter(d => d.alert && d.id && (d.type === 'trend' || d.type === 'hline')).map(d => ({
-    user_id:uid0, id:d.id, inst, kind:d.type,
-    a_t:d.a ? T(d.a.t) : null, a_p:d.a ? d.a.p : null, b_t:d.b ? T(d.b.t) : null, b_p:d.b ? d.b.p : null,
-    p:d.type === 'hline' ? d.p : null, ext_r:!!d.extR,
-    dir:['up', 'down'].includes(d.alert.dir) ? d.alert.dir : 'any', basis:d.alert.basis === 'close' ? 'close' : 'price',
-    tf:d.alert.tf || null, repeat:d.alert.repeat === 'every' ? 'every' : 'once',
-    memo:String(d.alert.memo || '').slice(0, 80), enabled:!!d.alert.on }));
+  const rows = alertTargets().map(({ id, d, A, kind, line, label }) => ({
+    user_id:uid0, id, inst, kind, label,
+    a_t:kind === 'trend' ? T(d.a.t) : null, a_p:kind === 'trend' ? d.a.p : null,
+    b_t:kind === 'trend' ? T(d.b.t) : null, b_p:kind === 'trend' ? d.b.p : null,
+    p:kind === 'trend' ? null : line.p, ext_r:kind === 'trend' && !!d.extR,
+    dir:['up', 'down'].includes(A.dir) ? A.dir : 'any', basis:A.basis === 'close' ? 'close' : 'price',
+    tf:A.tf || null, repeat:A.repeat === 'every' ? 'every' : 'once',
+    memo:String(A.memo || '').slice(0, 80), enabled:!!A.on }));
   clearTimeout(syncTimers.get(inst));
   syncTimers.set(inst, setTimeout(async () => {
     syncTimers.delete(inst);
     try {
-      const { data:old, error:e1 } = await sbc.from('alert_lines').select('id').eq('user_id', uid0).eq('inst', inst);
+      const { data:old, error:e1 } = await sbc.from('alert_lines').select('id, kind').eq('user_id', uid0).eq('inst', inst);
       if (e1) throw e1;
       const keep = new Set(rows.map(r => r.id));
-      const gone = (old || []).map(o => o.id).filter(id => !keep.has(id));
+      const gone = (old || []).filter(o => o.kind !== 'dc' && !keep.has(o.id)).map(o => o.id);   // 돈치안 갱신 알람은 따로 관리
       if (gone.length) { const { error } = await sbc.from('alert_lines').delete().eq('user_id', uid0).eq('inst', inst).in('id', gone); if (error) throw error; }
-      if (rows.length) { const { error } = await sbc.from('alert_lines').upsert(rows, { onConflict:'user_id,id' }); if (error) throw error; }
+      if (rows.length) {
+        let { error } = await sbc.from('alert_lines').upsert(rows, { onConflict:'user_id,id' });
+        if (error && /label|kind_check|column/i.test(errText(error))) {   // 서버에 update-2.sql을 아직 안 돌린 경우: 예전 방식으로 저장
+          const old = rows.filter(r => r.kind === 'trend' || r.kind === 'hline').map(({ label, ...r }) => r);
+          ({ error } = old.length ? await sbc.from('alert_lines').upsert(old, { onConflict:'user_id,id' }) : { error:null });
+          if (!error && old.length < rows.length) toast('피보나치 알람을 쓰려면 Supabase에서 update-2.sql을 실행해 주세요', false);
+        }
+        if (error) throw error;
+      }
       syncMsg = '알람이 서버에 저장됨 ' + nowText();
     } catch (e) { syncMsg = '서버 저장 실패: ' + errText(e); toast('서버 알람 저장 실패: ' + errText(e), false); }
   }, 1000));
@@ -863,9 +885,11 @@ async function pullServerState() {
   const { data, error } = await sbc.from('alert_lines').select('id, enabled').eq('user_id', user.id).eq('inst', inst);
   if (error || inst !== S.inst || !data) return;
   let ch = false;
-  for (const l of data) {
-    const d = drawings.find(x => x.id === l.id);
-    if (d && d.alert && d.alert.on !== l.enabled) { d.alert.on = l.enabled; ch = true; }
+  const on = new Map();                               // 그림마다: 서버에서 하나라도 켜져 있으면 켜짐
+  for (const l of data) { const id = String(l.id).split('~')[0]; on.set(id, (on.get(id) || false) || l.enabled); }
+  for (const [id, en] of on) {
+    const d = drawings.find(x => x.id === id);
+    if (d && d.alert && d.alert.on !== en) { d.alert.on = en; ch = true; }
   }
   if (ch) { writeLocal(); cloudSaveDrawings(); initAlerts(); changed(); }
 }
@@ -890,39 +914,41 @@ const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toStrin
 function initAlerts() {
   aState.clear();
   const n = candles.length; if (!n) return;
-  for (const d of drawings) {
-    if (!d.alert || !d.alert.on) continue;
-    d.id = d.id || newId();
-    const k = d.alert.basis === 'close' ? candles[n - 2] : candles[n - 1];   // 마지막 마감 봉 / 현재가
+  for (const d of drawings) if (d.alert) d.id = d.id || newId();
+  for (const x of alertTargets()) {
+    if (!x.A.on) continue;
+    const k = x.A.basis === 'close' ? candles[n - 2] : candles[n - 1];   // 마지막 마감 봉 / 현재가
     if (!k) continue;
-    const l = lineAt(d, k.t); if (l == null) continue;
-    const s = sideOf(k.c, l); if (s) aState.set(d.id, s);
+    const l = lineAt(x.line, k.t); if (l == null) continue;
+    const s = sideOf(k.c, l); if (s) aState.set(x.id, s);
   }
 }
 function checkAlerts(k) {
-  for (const d of drawings) {
-    const A = d.alert; if (!A || !A.on || !d.id) continue;
-    if (user && firedOnce.has(d.id)) continue;
+  for (const x of alertTargets()) {
+    const A = x.A; if (!A.on) continue;
+    if (user && firedOnce.has(x.id)) continue;
     if (A.basis === 'close' && (!k.x || A.tf !== S.tf)) continue;
-    const l = lineAt(d, k.t); if (l == null) continue;
+    const l = lineAt(x.line, k.t); if (l == null) continue;
     const s = sideOf(k.c, l); if (!s) continue;
-    const prev = aState.get(d.id); aState.set(d.id, s);
+    const prev = aState.get(x.id); aState.set(x.id, s);
     if (prev === undefined || prev === s) continue;
     const up = s > prev;
     if ((A.dir === 'up' && !up) || (A.dir === 'down' && up)) continue;
-    if (A.repeat === 'every' && Date.now() - (aLast.get(d.id) || 0) < 60000) continue;
-    aLast.set(d.id, Date.now());
-    fireAlert(d, up, k.c, l, k);
+    if (A.repeat === 'every' && Date.now() - (aLast.get(x.id) || 0) < 60000) continue;
+    aLast.set(x.id, Date.now());
+    fireAlert(x, up, k.c, l, k);
     if (A.repeat !== 'every') {
-      if (user) { firedOnce.add(d.id); setTimeout(pullServerState, 90000); }   // 끄는 건 서버가 (텔레그램 발송 뒤)
-      else { A.on = false; writeLocal(); changed(); }
+      if (user) { firedOnce.add(x.id); setTimeout(pullServerState, 90000); }   // 끄는 건 서버가 (텔레그램 발송 뒤)
+      else if (x.kind === 'fib') {                                  // 울린 레벨만 빼고, 다 울리면 끔
+        A.levels = (A.levels || []).filter(v => x.d.id + '~' + v !== x.id); if (!A.levels.length) A.on = false; writeLocal(); changed();
+      } else { A.on = false; writeLocal(); changed(); }
     }
   }
 }
 const pad2 = x => String(x).padStart(2, '0');
 function nowText() { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
-async function fireAlert(d, up, price, line, k) {
-  const what = d.type === 'hline' ? '수평선' : '추세선';
+async function fireAlert(x, up, price, line, k) {
+  const d = x.d, what = x.label;
   const title = `${S.inst} ${S.tf} ${what} ${up ? '위로 돌파' : '아래로 이탈'}`;
   const text = `[OKX 알람] ${title}\n가격 ${fmtP(price)} / 선 ${fmtP(line)}\n기준 ${d.alert.basis === 'close' ? S.tf + ' 봉 마감' : '실시간 가격'}`
     + (d.alert.memo ? `\n메모: ${d.alert.memo}` : '') + `\n시각 ${nowText()}`;
@@ -969,8 +995,10 @@ function tgStatusText() {
 }
 function alertForm(d, A) {
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const now = candles.length ? lineAt(d, candles[candles.length - 1].t) : null;
-  return `<div class="frow"><label class="ck"><input type="checkbox" id="aOn" ${A.on ? 'checked' : ''}> 알람 켜기</label></div>
+  const now = d.type === 'fib' ? null : candles.length ? lineAt(d, candles[candles.length - 1].t) : null;
+  const fibRows = d.type !== 'fib' ? '' : `<div class="frow wrap"><span>알람 받을 레벨</span>${fibOf(d).levels.filter(l => l.on && isFinite(l.v)).sort((m, n) => m.v - n.v)
+    .map(l => `<label class="ck"><input type="checkbox" data-flv="${l.v}" ${(A.levels || [0.618]).includes(l.v) ? 'checked' : ''}> ${l.v} <small>(${fmtP(fibPrice(d, l.v))})</small></label>`).join('')}</div>`;
+  return `<div class="frow"><label class="ck"><input type="checkbox" id="aOn" ${A.on ? 'checked' : ''}> 알람 켜기</label></div>${fibRows}
     <div class="frow"><label>조건 ${sel('aDir', [['any','어느 쪽이든 선을 벗어나면'],['up','위로 뚫고 올라가면'],['down','아래로 뚫고 내려가면']], A.dir)}</label></div>
     <div class="frow"><label>기준 ${sel('aBasis', [['price','실시간 가격 (바로 알림)'],['close', S.tf + ' 봉 마감 가격 (가짜 돌파 줄이기)']], A.basis === 'close' ? 'close' : 'price')}</label></div>
     <div class="frow"><label>반복 ${sel('aRep', [['once','한 번만 (울리면 꺼짐)'],['every','매번 (1분 간격)']], A.repeat)}</label></div>
@@ -981,13 +1009,18 @@ function alertForm(d, A) {
       : '로그인하지 않아 이 페이지가 열려 있는 동안만 감시합니다.' + (sbc ? ' 위쪽 "로그인"을 하면 페이지를 닫아도 서버가 검사해요.' : '')}</p>`;
 }
 function openAlert(i) {
-  const d = drawings[i]; if (!d || (d.type !== 'trend' && d.type !== 'hline')) return;
+  const d = drawings[i]; if (!d || !['trend', 'hline', 'fib'].includes(d.type)) return;
   const A = Object.assign({}, ALERT_DEF, d.alert || {});
-  dlgOpen((d.type === 'trend' ? '추세선' : '수평선') + ' 알람', alertForm(d, A), {
+  dlgOpen({ trend:'추세선', hline:'수평선', fib:'피보나치' }[d.type] + ' 알람', alertForm(d, A), {
     ok: () => {
       d.id = d.id || newId();
       d.alert = { on:$('aOn').checked, dir:$('aDir').value, basis:$('aBasis').value, repeat:$('aRep').value,
         memo:$('aMemo').value.slice(0, 80), tf:S.tf };
+      if (d.type === 'fib') {
+        d.alert.levels = [...$('dlgBody').querySelectorAll('[data-flv]')].filter(c => c.checked).map(c => +c.dataset.flv);
+        if (!d.alert.levels.length) d.alert.on = false;
+        for (const v of d.alert.levels) firedOnce.delete(d.id + '~' + v);
+      }
       if (d.type === 'trend') d.extR = $('aExt').checked;
       firedOnce.delete(d.id);
       saveDrawings(); changed();
@@ -1065,7 +1098,7 @@ const randCode = () => { const a = new Uint8Array(18); crypto.getRandomValues(a)
 // 알람·텔레그램 창: 로그인·텔레그램 연결, 알람 목록, 최근 알람
 function tgForm() {
   const t = TG();
-  const list = drawings.map((d, i) => d.alert ? `<tr><td>${d.type === 'trend' ? '추세선' : '수평선'}</td>
+  const list = drawings.map((d, i) => d.alert ? `<tr><td>${{ trend:'추세선', hline:'수평선', fib:'피보나치 ' + (d.alert.levels || []).join(', ') }[d.type] || ''}</td>
       <td>${{ any:'벗어나면', up:'위로 돌파', down:'아래로 이탈' }[d.alert.dir] || ''}${d.alert.basis === 'close' ? ' · ' + escH(d.alert.tf || '') + ' 마감' : ''}</td>
       <td>${escH(d.alert.memo || '')}</td>
       <td><label class="ck"><input type="checkbox" data-aon="${i}" ${d.alert.on ? 'checked' : ''}> 켜짐</label></td>
@@ -1093,7 +1126,16 @@ function tgForm() {
     <div class="frow"><label>채팅 ID <input type="text" id="tChat" spellcheck="false" value="${escH(t.chat || '')}"></label>
       <button type="button" class="add" id="tFind">채팅 ID 찾기</button><button type="button" class="add" id="tTest">테스트 보내기</button></div>
     <p class="hint" id="tMsg">토큰은 이 브라우저에만 저장되고 GitHub에는 올라가지 않아요.</p>`;
-  return acct + guestTg + `
+  const dcSec = !user ? '' : `<h3>돈치안 갱신 알람 · 신고가·신저가</h3>
+    <p class="hint">돈치안 채널 상단이 새로 높아지면(이전 N봉 최고가를 넘으면) 또는 하단이 새로 낮아지면 텔레그램으로 알려 줘요. 지금 보는 종목·시간 단위에 만들어집니다.</p>
+    <div class="frow wrap">
+      <label>채널 <select id="dcP">${I().p.map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
+      <label>종류 <select id="dcSide"><option value="hh">상단 갱신 (신고가)</option><option value="ll">하단 갱신 (신저가)</option><option value="both">둘 다</option></select></label>
+      <label>기준 <select id="dcBasis"><option value="price">실시간 (뚫는 순간)</option><option value="close">봉 마감</option></select></label>
+      <label>반복 <select id="dcRep"><option value="every">매번 (봉마다 한 번)</option><option value="once">한 번만</option></select></label>
+      <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} ${escH(S.tf)} 에 추가</button></div>
+    <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
+  return acct + dcSec + guestTg + `
     <h3>${escH(S.inst)} 알람</h3>
     ${list ? `<table class="dt">${list}</table>` : '<p class="hint">아직 알람이 없어요. 추세선이나 수평선을 더블클릭하거나, 선택한 뒤 왼쪽 종 버튼을 눌러 만들어요.</p>'}
     <h3>${user ? '최근 알람 (서버)' : '최근 알람 (이 브라우저)'}</h3>
@@ -1112,7 +1154,18 @@ function openTg() {
       : data.length ? `<ul class="log">${data.map(a => `<li>${escH(new Date(a.at).toLocaleString('ko-KR', { hour12:false }))} · ${escH(a.msg)} · ${escH(a.result)}</li>`).join('')}</ul>`
       : '<p class="hint">아직 서버가 보낸 알람이 없어요.</p>';
   };
-  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); };
+  const dcText = r => `${r.inst} ${r.tf} · 돈치안 ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${r.repeat === 'every' ? '매번' : '한 번'}`;
+  const loadDc = async () => {
+    if (!user || !$('dcList')) return;
+    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled').eq('user_id', user.id).eq('kind', 'dc');
+    if (!$('dcList')) return;
+    $('dcList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))} (Supabase에 update-2.sql을 실행했는지 확인)</p>`
+      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(dcText(r))}</td>
+          <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
+          <td><button type="button" class="del" data-dcdel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
+      : '<p class="hint">아직 돈치안 갱신 알람이 없어요.</p>';
+  };
+  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); loadDc(); };
   const waitLink = () => {                      // 텔레그램에서 시작을 누를 때까지 4초마다 확인 (최대 3분)
     const my = ++linkWait, until = Date.now() + 180000;
     const tick = async () => {
@@ -1132,6 +1185,14 @@ function openTg() {
       const id = e.target.id;
       if (e.target.dataset.adel) { const d = drawings[+e.target.dataset.adel]; if (d) { delete d.alert; saveDrawings(); changed(); redraw(); } return; }
       if (id === 'uLogin') login();
+      if (id === 'dcAdd') {
+        const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:S.tf, dc_p:+$('dcP').value, dc_side:$('dcSide').value,
+          basis:$('dcBasis').value, repeat:$('dcRep').value, dir:'any', memo:'', enabled:true, label:'돈치안 ' + $('dcP').value };
+        const { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
+        if (error) toast('돈치안 알람 저장 실패: ' + errText(error), false);
+        loadDc(); return;
+      }
+      if (e.target.dataset.dcdel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.dcdel); loadDc(); return; }
       if (id === 'sLink') {
         if (!CFG.telegramBot) { smsg('js/config.js의 telegramBot에 봇 아이디를 먼저 넣어 주세요.'); return; }
         smsg('연결 코드 만드는 중…');
@@ -1170,13 +1231,18 @@ function openTg() {
       }
     },
     live: () => {
+      for (const c of $('dlgBody').querySelectorAll('[data-dcon]')) {
+        if (c.dataset.was === String(c.checked)) continue;
+        c.dataset.was = String(c.checked);
+        sbc.from('alert_lines').update({ enabled:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcon).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
+      }
       for (const c of $('dlgBody').querySelectorAll('[data-aon]')) {
         const d = drawings[+c.dataset.aon];
         if (d && d.alert && d.alert.on !== c.checked) { d.alert.on = c.checked; if (c.checked) firedOnce.delete(d.id); saveDrawings(); changed(); }
       }
     },
   });
-  loadLog();
+  loadLog(); loadDc();
   if (user) refreshTgLink().then(() => { if (dlg.open && $('sGo') && !$('sGo').innerHTML && $('sMsg').textContent.indexOf('…') < 0) redraw(); });
 }
 // 계정 버튼: 로그인 안 했으면 구글 로그인, 했으면 계정 창
@@ -1193,7 +1259,7 @@ updateWho();
  
 $('dAlert').addEventListener('click', () => {
   const d = drawings[sel];
-  if (d && (d.type === 'trend' || d.type === 'hline')) openAlert(sel); else openTg();
+  if (d && ['trend', 'hline', 'fib'].includes(d.type)) openAlert(sel); else openTg();
 });
 $('btnTg').addEventListener('click', openTg);
  
