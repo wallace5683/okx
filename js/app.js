@@ -168,7 +168,7 @@ async function reload() {
   chart.clear();
   $('draw').innerHTML = '';
   $('qInst').textContent = S.inst; $('qTf').textContent = S.tf;
-  $('qPrice').textContent = '-'; $('qChg').textContent = ''; document.title = 'OKX 돈치안 차트';
+  $('qPrice').textContent = '-'; $('qChg').textContent = ''; document.title = 'OKX_W';
   setConn('wait', '불러오는 중');
   const [, bar] = tfInfo();
   try {
@@ -314,7 +314,7 @@ function render() {
   const ch = (last.c - prev) / prev * 100, dir = ch >= 0 ? 'up' : 'down';
   $('qPrice').textContent = fmtP(last.c); $('qPrice').className = 'price ' + dir;
   $('qChg').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'; $('qChg').className = 'chg ' + dir;
-  document.title = `${fmtP(last.c)} ${S.inst} · 돈치안`;
+  document.title = 'OKX_W';
  
   const line = (name, data, color, width, on, extra) => Object.assign({
     name, type:'line', data: on ? data : [], showSymbol:false, step:'middle', connectNulls:false,
