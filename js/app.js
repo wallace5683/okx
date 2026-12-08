@@ -31,7 +31,7 @@ const IND_DEF = {
 };
  
 const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:1000, ind:IND_DEF,
-  show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1} };
+  show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 let S;
 try {
   S = Object.assign({}, structuredClone(DEF), JSON.parse(localStorage.getItem('okxdc') || '{}'));
@@ -48,7 +48,7 @@ function togglesList() {
     ['hh3',`HH3 (${p[2]} 상단)`,d.up[2]], ['ll3',`LL3 (${p[2]} 하단)`,d.lo[2]],
     ['sma',`SMA${d.smaLen}`,d.smaCol], ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
     ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
-    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'],
+    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','정보창 (마우스 올리면 값 표시)','#9aa'],
   ];
 }
 const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} cloudSaveSettings(); };
@@ -384,7 +384,7 @@ function render() {
       axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:fmtP, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => fmtP(p.value) } } },
-    tooltip:{ trigger:'axis', axisPointer:{ type:'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
+    tooltip:{ trigger:'axis', showContent:!!sh.info, axisPointer:{ type:'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
       borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip,
       position:(pt, _p, _d, _r, size) => [pt[0] > size.viewSize[0] / 2 ? 12 : size.viewSize[0] - size.contentSize[0] - 90, 12] },
     series,
