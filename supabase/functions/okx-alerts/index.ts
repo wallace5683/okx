@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.2 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.3 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -323,7 +323,7 @@ async function signal(user: { id: string; email?: string; user_metadata?: Record
     side !== "close" && tp != null ? `익절가: ${fmt(tp)}${pnl(tp)}` : "",
     memo ? `메모: ${memo}` : "",
     `시각: ${kst()}`,
-    "※ 신호 공유입니다. 실제 주문은 각자 판단으로 하세요. 받기 끄기: 차트 → 설정 ▾ → 공유 설정",
+    "※ 신호 공유. 받기/끄기: 차트→설정→공유 설정",
   ].filter(Boolean).join("\n");
   const res = await Promise.all(chats.map((c) => tgSend(c, text)));
   const sent = res.filter((r) => r === "보냄").length;
