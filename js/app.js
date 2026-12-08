@@ -97,10 +97,15 @@ function setConn(state, text) {
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 $('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
+// 설정창 위쪽에서 돈치안 기간을 바로 입력 (예: 10 / 40 / 160, 입력 후 Enter 또는 다른 곳 클릭)
+function periodInputs() {
+  return '<span class="pin">돈치안 기간 ' + I().p.map((v, k) =>
+    `<input type="number" min="2" max="1000" step="1" data-pk="${k}" value="${v}" title="${k + 1}번 채널 기간">`).join(' / ') + '</span>';
+}
 function buildToggles() {
   $('toggles').innerHTML = togglesList().map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
-    + '<button type="button" id="btnInd" class="ghost">지표 설정</button>';
+    + periodInputs() + '<button type="button" id="btnInd" class="ghost">지표 설정</button>';
 }
 buildToggles();
  
@@ -113,6 +118,11 @@ $('tfs').addEventListener('click', e => {
   reload();
 });
 $('toggles').addEventListener('change', e => {
+  if (e.target.dataset.pk != null) {
+    const k = +e.target.dataset.pk, v = Math.round(parseFloat(e.target.value));
+    if (!isFinite(v)) { e.target.value = I().p[k]; return; }
+    I().p[k] = Math.min(1000, Math.max(2, v)); save(); buildToggles(); render(); return;
+  }
   const k = e.target.dataset.k; if (!k) return;
   S.show[k] = e.target.checked ? 1 : 0; save(); render();
 });

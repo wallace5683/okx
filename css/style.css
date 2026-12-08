@@ -98,3 +98,6 @@ input[type=color]{width:36px;height:28px;border:1px solid var(--line);border-rad
 /* 로그인 버튼, 텔레그램 열기 링크 */
 .gear.acct{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a.golink{display:inline-block;text-decoration:none;border-style:solid;border-color:var(--accent);color:var(--accent)}
+/* 설정창의 돈치안 기간 바로 입력칸 */
+.pin{display:inline-flex;align-items:center;gap:4px;margin-left:6px;color:var(--mute)}
+.pin input{width:58px;padding:3px 6px;background:#0f1319;border:1px solid var(--line);border-radius:5px;color:inherit;font-family:'IBM Plex Mono',monospace}
