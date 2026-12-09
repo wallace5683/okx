@@ -169,3 +169,30 @@ body.touch .tools button,body.touch .tools .color{width:40px;height:40px}
 .sgInfo.bad{color:#ffb74d}
 #sgLev{width:70px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:inherit}
 .frow .sgBtns{margin-top:0}
+/* 시간 단위 막대 (항상 보임) */
+.tfbar{display:flex;gap:4px;padding:5px 10px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tfbar::-webkit-scrollbar{display:none}
+.tfbar button{flex:0 0 auto;background:none;border:1px solid transparent;border-radius:6px;color:var(--mute);padding:5px 10px;cursor:pointer;font-size:13px;white-space:nowrap}
+.tfbar button:hover{color:var(--ink);border-color:var(--line)}
+.tfbar button[aria-pressed=true]{background:var(--accent);color:#04161a;font-weight:600}
+/* 확대·축소 버튼 (차트 오른쪽 위, 가격 눈금 왼쪽) */
+.zoomBtns{position:absolute;top:10px;right:80px;z-index:3;display:flex;gap:4px}
+.zoomBtns button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:rgba(21,26,33,.85);color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
+.zoomBtns button:hover{border-color:var(--accent);color:var(--accent)}
+body.touch .zoomBtns button{width:38px;height:38px;font-size:22px;background:rgba(21,26,33,.7)}
+/* 폰에서 차트를 만질 때 페이지가 같이 밀리거나 확대되지 않게 */
+.chartWrap,#chart{touch-action:none;overscroll-behavior:contain}
+html,body{overscroll-behavior:none}
+@media(max-width:600px){
+  .top{padding:6px 10px;gap:6px}
+  .inst{font-size:15px}
+  .price{font-size:16px}
+  .gear{padding:5px 9px;font-size:13px}
+  .gear.acct{max-width:110px}
+  .tfbar{padding:4px 6px}
+  .tfbar button{padding:6px 9px}
+  .tools{left:4px;top:8px}
+  .zoomBtns{right:76px;top:8px}
+  .conn b{display:none}
+  .quote{gap:8px}
+}

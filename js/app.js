@@ -6,12 +6,14 @@
 // ---------- 기본 설정 ----------
 const REST = 'https://www.okx.com';
 const WS_URL = 'wss://ws.okx.com/ws/v5/business';
-const RULER_AHEAD = 100, RULER_W = 10;           // 눈금자: 현재 봉에서 100봉 오른쪽, 폭 10봉
+const RULER_W = 10;                              // 눈금자 폭 10봉 (현재 봉에서 몇 봉 오른쪽인지는 S.rulerAhead, 기본 80)
+const rulerAhead = () => S.rulerAhead >= 5 && S.rulerAhead <= 500 ? Math.round(S.rulerAhead) : 80;
  
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
 const TFS = [
-  ['1m','1m',60e3], ['5m','5m',300e3], ['15m','15m',900e3], ['1H','1H',3600e3],
-  ['4H','4H',14400e3], ['1D','1Dutc',864e5], ['1W','1Wutc',6048e5],
+  ['1m','1m',60e3,'1분'], ['5m','5m',300e3,'5분'], ['15m','15m',900e3,'15분'], ['30m','30m',1800e3,'30분'],
+  ['1H','1H',3600e3,'1시간'], ['2H','2H',7200e3,'2시간'], ['4H','4H',14400e3,'4시간'],
+  ['1D','1Dutc',864e5,'일'], ['1W','1Wutc',6048e5,'주'],
 ];
  
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
@@ -30,7 +32,7 @@ const IND_DEF = {
   smaLen:200, smaCol:'#F23645',
 };
  
-const DEF = { inst:'BTC-USDT-SWAP', tf:'1H', bars:3000, ind:IND_DEF,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', bars:3000, rulerAhead:80, ind:IND_DEF,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
 let S;
@@ -41,7 +43,7 @@ try {
   S.ind = Object.assign(structuredClone(IND_DEF), S.ind);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
-const futureLen = () => Math.max(...I().p, RULER_AHEAD + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
+const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
 function togglesList() {
   const d = I(), p = d.p;
   return [
@@ -69,7 +71,7 @@ function cloudSaveSettings() {
   clearTimeout(setTimer);
   const uid0 = user.id;
   setTimer = setTimeout(async () => {
-    const data = { inst:S.inst, tf:S.tf, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate() };
+    const data = { inst:S.inst, tf:S.tf, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead };
     const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
@@ -83,9 +85,10 @@ new ResizeObserver(() => chart.resize()).observe($('chart'));
 let candles = [];      // {t,o,h,l,c,v} 오래된 것 → 최신
 let gen = 0;           // 종목/시간 바뀔 때마다 증가 (이전 요청·소켓 무시용)
 let firstDraw = true;
+const sliderH = () => matchMedia('(pointer:coarse)').matches ? 40 : 28;     // 아래 이동 막대 높이 (폰은 더 두껍게)
 let ws = null, pingTimer = null;
  
-const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[3];
+const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[2];
  
 function showMsg(text, info) {
   const m = $('msg');
@@ -98,7 +101,8 @@ function setConn(state, text) {
  
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
-$('tfs').innerHTML = TFS.map(([k]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${k}</button>`).join('');
+if (!TFS.some(x => x[0] === S.tf)) S.tf = '15m';
+$('tfs').innerHTML = TFS.map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('');
 // 설정창 위쪽에서 돈치안 기간을 바로 입력 (예: 10 / 40 / 160, 입력 후 Enter 또는 다른 곳 클릭)
 function periodInputs() {
   return '<span class="pin">돈치안 기간 ' + I().p.map((v, k) =>
@@ -179,7 +183,7 @@ async function reload() {
   candles = [];
   chart.clear();
   $('draw').innerHTML = '';
-  $('qInst').textContent = S.inst; $('qTf').textContent = S.tf;
+  $('qInst').textContent = S.inst; $('qTf').textContent = tfInfo()[3];
   $('qPrice').textContent = '-'; $('qChg').textContent = ''; document.title = 'OKX_W';
   setConn('wait', '불러오는 중');
   const [, bar] = tfInfo();
@@ -377,7 +381,7 @@ function render() {
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
-    grid:{ left:56, right:72, top:12, bottom:54 },
+    grid:{ left:56, right:72, top:12, bottom:sliderH() + 34 },
     xAxis:{ type:'category', data:xs, boundaryGap:true,
       axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
       splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
@@ -386,15 +390,16 @@ function render() {
       axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:fmtP, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => fmtP(p.value) } } },
-    tooltip:{ trigger:'axis', showContent:!!sh.info, axisPointer:{ type:'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
+    tooltip:{ trigger:'axis', showContent:!!sh.info, axisPointer:{ type:touchUI && !sh.info ? 'none' : 'cross' },   // 폰에서 화면을 눌러도 십자선이 안 나오게 backgroundColor:'rgba(21,26,33,0.94)',
       borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip,
       position:(pt, _p, _d, _r, size) => [pt[0] > size.viewSize[0] / 2 ? 12 : size.viewSize[0] - size.contentSize[0] - 90, 12] },
     series,
   };
   if (firstDraw) {
     opt.dataZoom = [
-      { type:'inside', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + 125), filterMode:'filter' },
-      { type:'slider', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + 125), height:22, bottom:8,
+      { type:'inside', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + rulerAhead() + RULER_W + 6), filterMode:'filter' },
+      { type:'slider', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + rulerAhead() + RULER_W + 6), height:sliderH(), bottom:6,
+        handleSize:'120%', moveHandleSize:touchUI ? 12 : 7,
         borderColor:'#262d37', fillerColor:'rgba(0,188,212,0.12)', textStyle:{ color:'#8a94a3' },
         dataBackground:{ lineStyle:{ color:'#3a4350' }, areaStyle:{ color:'#1a2029' } } },
     ];
@@ -408,7 +413,7 @@ function render() {
  
 // 10% 눈금자: 현재가 기준 ±10%, 1% 눈금, 5% 굵은 선
 function rulerSeries(n, price, on) {
-  const x0 = n - 1 + RULER_AHEAD, x1 = x0 + RULER_W;
+  const x0 = n - 1 + rulerAhead(), x1 = x0 + RULER_W;
   return { name:'눈금자', type:'custom', z:5, silent:true, animation:false, tooltip:{ show:false },
     data: on ? [[x0, price]] : [], encode:{ x:0, y:1 },
     renderItem(params, api) {
@@ -469,8 +474,14 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
     return '';
   };
   let drag = null;
+  const fingers = new Set();                     // 두 손가락(확대·축소) 중에는 가격 끌기를 하지 않음
+  const lift = e => fingers.delete(e.pointerId);
+  el.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { fingers.add(e.pointerId); if (fingers.size > 1) drag = null; } }, true);
+  el.addEventListener('pointerup', lift, true); el.addEventListener('pointercancel', lift, true);
+  window.addEventListener('pointerup', lift);
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
+    if (fingers.size > 1) return;
     const w = where(e); if (!w) return;
     // 차트 안을 끌면: 좌우는 ECharts가 시간 이동, 위아래는 여기서 가격 이동 (트레이딩뷰처럼)
     const base = w === 'axis' ? (yR || curRange()) : yR; if (w === 'axis' && !base) return;
@@ -479,6 +490,7 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   });
   el.addEventListener('pointermove', e => {
     if (!drag) { el.style.cursor = where(e) === 'axis' ? 'ns-resize' : ''; return; }
+    if (fingers.size > 1) { drag = null; return; }
     let dy = e.clientY - drag.y;
     if (drag.w === 'plot' && !drag.base) {     // 가격 자동 상태: 위아래로 조금 이상 끌면 그때부터 가격도 이동
       if (Math.abs(dy) < 8) return;
@@ -498,6 +510,48 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   el.addEventListener('dblclick', e => { if (where(e) === 'axis') applyY(null); });
 }
 $('btnAutoY').addEventListener('click', () => applyY(null));
+
+// ---------- 확대·축소 버튼 (오른쪽 끝을 고정하고 보이는 봉 수를 줄이고 늘림, 트레이딩뷰처럼) ----------
+function zoomBy(f) {
+  const dz = (chart.getOption().dataZoom || [])[0]; if (!dz) return;
+  const total = candles.length + futureLen();
+  let s = dz.startValue, e = dz.endValue; if (s == null || e == null) return;
+  const span = Math.max(20, Math.min(total - 1, Math.round((e - s) * f)));
+  s = e - span; if (s < 0) { s = 0; e = Math.min(total - 1, span); }
+  chart.dispatchAction({ type:'dataZoom', dataZoomIndex:0, startValue:s, endValue:e });
+}
+$('zIn').addEventListener('click', () => zoomBy(0.75));
+$('zOut').addEventListener('click', () => zoomBy(1 / 0.75));
+
+// ---------- 10% 눈금자 위치: 눈금자를 더블클릭하면 현재 봉에서 몇 봉 오른쪽에 둘지 정하기 ----------
+function rulerHit(x, y) {
+  if (!S.show.ruler || !candles.length) return false;
+  const g = gridRect(); if (!g || y < g.y || y > g.y + g.height || x > g.x + g.width) return false;
+  try {
+    const x0 = candles.length - 1 + rulerAhead(), w = chart.convertToPixel({ xAxisIndex:0 }, x0 + 1) - chart.convertToPixel({ xAxisIndex:0 }, x0);
+    const l = chart.convertToPixel({ xAxisIndex:0 }, x0) - w / 2, r = chart.convertToPixel({ xAxisIndex:0 }, x0 + RULER_W) + w / 2;
+    const c = candles[candles.length - 1].c, t = chart.convertToPixel({ yAxisIndex:0 }, c * 1.1), b = chart.convertToPixel({ yAxisIndex:0 }, c * 0.9);
+    return x >= l - 6 && x <= r + 6 && y >= Math.min(t, b) - 6 && y <= Math.max(t, b) + 6;
+  } catch { return false; }
+}
+function openRuler() {
+  dlgOpen('10% 눈금자 위치', `<div class="frow"><label>현재 봉에서 <input type="number" id="rA" min="5" max="500" step="1" value="${rulerAhead()}"> 봉 오른쪽</label></div>
+    <div class="frow sgBtns">${[20, 40, 60, 80, 100, 150].map(v => `<button type="button" data-ra="${v}">${v}</button>`).join('')}</div>
+    <p class="hint">기본은 80봉이에요. 숫자가 작을수록 눈금자가 마지막 봉에 가까워져요.</p>`, {
+    click: e => { const b = e.target.closest('[data-ra]'); if (b) $('rA').value = b.dataset.ra; },
+    ok: () => { const v = Math.round(parseFloat($('rA').value)); if (v >= 5 && v <= 500) { S.rulerAhead = v; save(); firstDraw = true; render(); changed(); } },
+  });
+}
+{
+  let lastTap = { t:0, x:0, y:0 };
+  $('chart').addEventListener('dblclick', e => { const b = $('chart').getBoundingClientRect(); if (rulerHit(e.clientX - b.left, e.clientY - b.top)) openRuler(); });
+  $('chart').addEventListener('pointerup', e => {             // 폰: 두 번 톡
+    if (e.pointerType !== 'touch') return;
+    const b = $('chart').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, now = Date.now();
+    if (now - lastTap.t < 350 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30 && rulerHit(x, y)) { lastTap = { t:0, x:0, y:0 }; openRuler(); return; }
+    lastTap = { t:now, x, y };
+  });
+}
  
 function tooltip(ps) {
   if (!ps || !ps.length) return '';
@@ -728,7 +782,7 @@ const SB_ICON = {
   close:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   share:'<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>' };
 let selBarKey = '';
-function setTouchUI(on) { if (touchUI === on) return; touchUI = on; document.body.classList.toggle('touch', on); lastKey = ''; changed(); }
+function setTouchUI(on) { if (touchUI === on) return; touchUI = on; document.body.classList.toggle('touch', on); lastKey = ''; if (candles.length) render(); changed(); }
 document.body.classList.toggle('touch', touchUI);
 function placeSelBar(V) {
   const d = sel >= 0 ? drawings[sel] : null;
@@ -1228,6 +1282,7 @@ async function cloudLoadSettings() {
     if (v.inst) S.inst = v.inst;
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
     if (v.bars) S.bars = BAR_OPTS.includes(+v.bars) ? +v.bars : 3000;
+    if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
     if (v.show) S.show = Object.assign({}, DEF.show, v.show);
     if (v.ind) S.ind = Object.assign(structuredClone(IND_DEF), v.ind);
     if (v.fibdef && Array.isArray(v.fibdef.levels)) try { localStorage.setItem('okxfibdef', JSON.stringify(v.fibdef)); } catch {}
