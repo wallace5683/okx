@@ -71,7 +71,7 @@ function cloudSaveSettings() {
   clearTimeout(setTimer);
   const uid0 = user.id;
   setTimer = setTimeout(async () => {
-    const data = { inst:S.inst, tf:S.tf, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead };
+    const data = { inst:S.inst, tf:S.tf, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
     const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
@@ -381,16 +381,17 @@ function render() {
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
-    grid:{ left:56, right:72, top:12, bottom:sliderH() + 34 },
+    grid:{ left:SC().left ? 128 : 56, right:72, top:12, bottom:sliderH() + 34 },
     xAxis:{ type:'category', data:xs, boundaryGap:true,
       axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
       splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d' } } },
-    yAxis:{ scale:true, position:'right', min:yMin, max:yMax,
-      axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:fmtP, showMinLabel:false, showMaxLabel:false },
+    yAxis:{ type:SC().mode === 'log' ? 'log' : 'value', logBase:10, scale:true, position:SC().left ? 'left' : 'right', inverse:!!SC().invert, min:yMin, max:yMax,
+      axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:axisFmt, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
-      axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => fmtP(p.value) } } },
-    tooltip:{ trigger:'axis', showContent:!!sh.info, axisPointer:{ type:touchUI && !sh.info ? 'none' : 'cross' },   // 폰에서 화면을 눌러도 십자선이 안 나오게 backgroundColor:'rgba(21,26,33,0.94)',
+      axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => axisFmt(p.value) } } },
+    // 폰에서 화면을 눌러도 십자선이 안 나오게 (정보창을 켜면 나옴)
+    tooltip:{ trigger:'axis', showContent:!!sh.info, axisPointer:{ type:touchUI && !sh.info ? 'none' : 'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
       borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip,
       position:(pt, _p, _d, _r, size) => [pt[0] > size.viewSize[0] / 2 ? 12 : size.viewSize[0] - size.contentSize[0] - 90, 12] },
     series,
@@ -409,6 +410,7 @@ function render() {
     chart.setOption(opt, { replaceMerge:['series'] });
   }
   render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200 };
+  try { const z = (chart.getOption().dataZoom || [])[0]; if (z && z.startValue != null) zWin = [z.startValue, z.endValue]; } catch {}
 }
  
 // 10% 눈금자: 현재가 기준 ±10%, 1% 눈금, 5% 굵은 선
@@ -445,16 +447,38 @@ function rulerSeries(n, price, on) {
 // 가격 축 위에서 위아래로 끌기 = 늘이기/줄이기, 휠 = 확대/축소, 더블클릭 = 자동 맞춤
 // 수동 상태에서는 차트 안을 위아래로 끌면 가격도 함께 이동
 let yR = null;                       // null이면 자동, [최저, 최고]면 수동
-function yMin() { return yR ? yR[0] : null; }
-function yMax() { return yR ? yR[1] : null; }
+// 가격 눈금 설정 (가격 눈금 메뉴): 잠금·가격만·뒤집기·보기 방식·왼쪽
+const SC = () => (S.scale = Object.assign({ lock:false, priceOnly:false, invert:false, mode:'reg', left:false }, S.scale || {}));
+let zWin = null;                     // 지금 보이는 봉 범위 [시작, 끝]
+function priceOnlyRange() {          // 가격차트만 스케일: 보이는 봉의 고가·저가만으로 맞춤
+  if (!candles.length) return null;
+  const n = candles.length, [a, b] = zWin || [Math.max(0, n - 160), n - 1];
+  let lo = Infinity, hi = -Infinity;
+  for (let i = Math.max(0, Math.floor(a)); i <= Math.min(n - 1, Math.ceil(b)); i++) { lo = Math.min(lo, candles[i].l); hi = Math.max(hi, candles[i].h); }
+  if (!isFinite(lo)) return null;
+  const pad = (hi - lo) * 0.08 || hi * 0.01;
+  return [SC().mode === 'log' ? Math.max(lo - pad, lo * 0.5) : lo - pad, hi + pad];
+}
+function yMin(e) { return yR ? yR[0] : SC().priceOnly ? (priceOnlyRange() || [e.min])[0] : null; }
+function yMax(e) { return yR ? yR[1] : SC().priceOnly ? (priceOnlyRange() || [0, e.max])[1] : null; }
+// 눈금 글자: 레귤러(가격) / 퍼센트(첫 보이는 봉 대비) / 처음을 100으로
+function scaleRef() { if (!candles.length) return null; const i = zWin ? Math.max(0, Math.min(candles.length - 1, Math.round(zWin[0]))) : 0; return candles[i].c; }
+function axisFmt(v) {
+  const m = SC().mode, r = scaleRef();
+  if (m === 'pct' && r) { const x = (v / r - 1) * 100; return (x >= 0 ? '+' : '') + x.toFixed(2) + '%'; }
+  if (m === 'idx' && r) return (v / r * 100).toFixed(2);
+  return fmtP(v);
+}
 function gridRect() {
   try { return chart.getModel().getComponent('grid').coordinateSystem.getRect(); } catch { return null; }
 }
 function curRange() {
   try { const e = chart.getModel().getComponent('yAxis').axis.scale.getExtent(); return [e[0], e[1]]; } catch { return null; }
 }
+let lockRatio = null;                // 바 대비 가격 잠금: (가격 폭) ÷ (보이는 봉 수)
 function applyY(r) {
   yR = r;
+  if (SC().lock && r && zWin) lockRatio = (r[1] - r[0]) / Math.max(1, zWin[1] - zWin[0]);
   $('btnAutoY').hidden = !r;
   chart.setOption({ yAxis:{ min:yMin, max:yMax } });
 }
@@ -469,8 +493,8 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
     const r = gridRect(); if (!r) return '';
     const b = el.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
     if (y < r.y || y > r.y + r.height) return '';
-    if (x > r.x + r.width) return 'axis';
-    if (x >= r.x) return 'plot';
+    if (SC().left ? x < r.x : x > r.x + r.width) return 'axis';
+    if (x >= r.x && x <= r.x + r.width) return 'plot';
     return '';
   };
   let drag = null;
@@ -491,7 +515,7 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   el.addEventListener('pointermove', e => {
     if (!drag) { el.style.cursor = where(e) === 'axis' ? 'ns-resize' : ''; return; }
     if (fingers.size > 1) { drag = null; return; }
-    let dy = e.clientY - drag.y;
+    let dy = (e.clientY - drag.y) * (SC().invert && drag.w === 'plot' ? -1 : 1);   // 뒤집힌 눈금이면 끄는 방향도 반대로
     if (drag.w === 'plot' && !drag.base) {     // 가격 자동 상태: 위아래로 조금 이상 끌면 그때부터 가격도 이동
       if (Math.abs(dy) < 8) return;
       drag.base = curRange(); drag.y = e.clientY; dy = 0; if (!drag.base) { drag = null; return; }
@@ -510,6 +534,80 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
   el.addEventListener('dblclick', e => { if (where(e) === 'axis') applyY(null); });
 }
 $('btnAutoY').addEventListener('click', () => applyY(null));
+
+// 보이는 범위가 바뀔 때: 가격차트만 스케일이면 다시 맞추고, 바 대비 가격 잠금이면 가격 폭도 같은 비율로
+chart.on('datazoom', () => {
+  const dz = (chart.getOption().dataZoom || [])[0]; if (!dz || dz.startValue == null) return;
+  const prev = zWin; zWin = [dz.startValue, dz.endValue];
+  if (SC().lock && lockRatio && prev && (prev[1] - prev[0]) !== (zWin[1] - zWin[0])) {
+    const r = yR || curRange(); if (!r) return;
+    const mid = (r[0] + r[1]) / 2, half = lockRatio * (zWin[1] - zWin[0]) / 2;
+    applyY([mid - half, mid + half]); return;
+  }
+  if (!yR && (SC().priceOnly || SC().mode !== 'reg')) chart.setOption({ yAxis:{ min:yMin, max:yMax } });
+});
+
+// ---------- 가격 눈금 메뉴 (가격 눈금 오른쪽 클릭, 폰은 길게 누르기, 또는 오른쪽 아래 ⚙) ----------
+const scaleMenu = document.createElement('div');
+scaleMenu.id = 'scaleMenu'; scaleMenu.hidden = true; scaleMenu.setAttribute('role', 'menu');
+document.body.appendChild(scaleMenu);
+function scaleMenuHTML() {
+  const c = SC(), ck = on => `<span class="ck">${on ? '✓' : ''}</span>`, it = (k, on, label, key) =>
+    `<button type="button" role="menuitem" data-sm="${k}">${ck(on)}<span class="lb">${label}</span><span class="key">${key || ''}</span></button>`;
+  return it('reset', false, '↺ 가격 스케일 초기화', 'Alt+R') + '<hr>'
+    + it('auto', !yR, '오토 (화면에 데이터 맞춤)')
+    + it('lock', c.lock, '바 대비 가격 잠금')
+    + it('priceOnly', c.priceOnly, '가격차트만 스케일')
+    + it('invert', c.invert, '인버트 스케일 (위아래 뒤집기)', 'Alt+I') + '<hr>'
+    + it('m:reg', c.mode === 'reg', '레귤러') + it('m:pct', c.mode === 'pct', '퍼센트', 'Alt+P')
+    + it('m:idx', c.mode === 'idx', '처음을 100으로 잡기') + it('m:log', c.mode === 'log', '로그', 'Alt+L') + '<hr>'
+    + it('left', false, c.left ? '스케일 오른쪽으로 옮기기' : '스케일 왼쪽으로 옮기기')
+    + it('latest', false, '→ 최근 봉으로 이동');
+}
+function openScaleMenu(x, y) {
+  scaleMenu.innerHTML = scaleMenuHTML(); scaleMenu.hidden = false;
+  const w = scaleMenu.offsetWidth, h = scaleMenu.offsetHeight;
+  scaleMenu.style.left = Math.max(4, Math.min(innerWidth - w - 4, x - w)) + 'px';
+  scaleMenu.style.top = Math.max(4, Math.min(innerHeight - h - 4, y)) + 'px';
+}
+const closeScaleMenu = () => { scaleMenu.hidden = true; };
+function scaleAct(k) {
+  const c = SC();
+  if (k === 'reset' || k === 'auto') { lockRatio = null; applyY(null); }
+  else if (k === 'lock') {
+    c.lock = !c.lock; lockRatio = null;
+    if (c.lock) { const r = yR || curRange(); if (r && zWin) { yR = r; lockRatio = (r[1] - r[0]) / Math.max(1, zWin[1] - zWin[0]); $('btnAutoY').hidden = false; } }
+  }
+  else if (k === 'priceOnly') { c.priceOnly = !c.priceOnly; applyY(null); }
+  else if (k === 'invert') c.invert = !c.invert;
+  else if (k.startsWith('m:')) { const m = k.slice(2); c.mode = c.mode === m && m !== 'reg' ? 'reg' : m; if (c.mode === 'log' || m === 'log') yR = null; }
+  else if (k === 'left') c.left = !c.left;
+  else if (k === 'latest') { firstDraw = true; }
+  save(); render(); lastKey = ''; changed();
+}
+scaleMenu.addEventListener('click', e => { const b = e.target.closest('[data-sm]'); if (!b) return; closeScaleMenu(); scaleAct(b.dataset.sm); });
+document.addEventListener('pointerdown', e => { if (!scaleMenu.hidden && !scaleMenu.contains(e.target) && e.target.id !== 'btnScale') closeScaleMenu(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeScaleMenu();
+  if (!e.altKey || /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
+  const k = { r:'reset', i:'invert', p:'m:pct', l:'m:log' }[e.key.toLowerCase()];
+  if (k) { e.preventDefault(); scaleAct(k); }
+});
+$('btnScale').addEventListener('click', e => { if (!scaleMenu.hidden) { closeScaleMenu(); return; } const b = e.currentTarget.getBoundingClientRect(); openScaleMenu(b.right, Math.max(4, b.top - 420)); });
+{
+  const el = $('chart');
+  const onAxis = (cx, cy) => { const r = gridRect(); if (!r) return false; const b = el.getBoundingClientRect(), x = cx - b.left, y = cy - b.top;
+    return y >= r.y && y <= r.y + r.height && (SC().left ? x < r.x : x > r.x + r.width); };
+  el.addEventListener('contextmenu', e => { if (onAxis(e.clientX, e.clientY)) { e.preventDefault(); openScaleMenu(e.clientX, e.clientY); } });
+  let lp = 0;                                       // 폰: 가격 눈금을 길게 누르면 메뉴
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || !onAxis(e.clientX, e.clientY)) return;
+    const x = e.clientX, y = e.clientY; clearTimeout(lp); lp = setTimeout(() => openScaleMenu(x, y), 550);
+  });
+  const cancel = () => clearTimeout(lp);
+  el.addEventListener('pointermove', e => { if (e.pointerType === 'touch' && Math.abs(e.movementY) + Math.abs(e.movementX) > 3) cancel(); });
+  el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel);
+}
 
 // ---------- 확대·축소 버튼 (오른쪽 끝을 고정하고 보이는 봉 수를 줄이고 늘림, 트레이딩뷰처럼) ----------
 function zoomBy(f) {
@@ -1283,6 +1381,7 @@ async function cloudLoadSettings() {
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
     if (v.bars) S.bars = BAR_OPTS.includes(+v.bars) ? +v.bars : 3000;
     if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
+    if (v.scale) S.scale = v.scale;
     if (v.show) S.show = Object.assign({}, DEF.show, v.show);
     if (v.ind) S.ind = Object.assign(structuredClone(IND_DEF), v.ind);
     if (v.fibdef && Array.isArray(v.fibdef.levels)) try { localStorage.setItem('okxfibdef', JSON.stringify(v.fibdef)); } catch {}
