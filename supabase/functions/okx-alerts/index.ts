@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.3 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.4 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -276,6 +276,20 @@ async function linkOf(uid: string) {
   return data;
 }
 
+// 로그인할 수 있는 사람(가입자) 모두를 공유 목록(profiles)에 올림. 아직 사이트에 안 들어온 사람도 보이게
+async function syncPeople() {
+  const { data, error } = await sb.auth.admin.listUsers({ page: 1, perPage: 200 });
+  if (error) return { error: String(error.message ?? error) };
+  const { data: have } = await sb.from("profiles").select("user_id");
+  const got = new Set((have ?? []).map((p) => p.user_id));
+  const add = (data?.users ?? []).filter((u) => !got.has(u.id)).map((u) => {
+    const m = (u.user_metadata ?? {}) as Record<string, unknown>;
+    return { user_id: u.id, name: String(m.name || m.full_name || (u.email ?? "").split("@")[0] || "이름 없음").slice(0, 40) };
+  });
+  if (add.length) await sb.from("profiles").upsert(add, { onConflict: "user_id", ignoreDuplicates: true });
+  return { users: data?.users?.length ?? 0, added: add.length };
+}
+
 // ---------- 롱·숏·청산 신호 (누구나 → 받기를 켜 둔 사람들) ----------
 async function signal(user: { id: string; email?: string; user_metadata?: Record<string, unknown> }, b: Record<string, unknown>): Promise<[unknown, number]> {
   const side = b.side === "buy" || b.side === "sell" || b.side === "close" ? b.side : null;
@@ -361,6 +375,7 @@ Deno.serve(async (req) => {
         return json({ linked: !!link?.chat_id, name: link?.tg_name ?? "" });
       }
       case "signal": return json(...(await signal(user, b)));
+      case "people": return json(await syncPeople());
       default: return json({ error: "알 수 없는 요청" }, 400);
     }
   } catch (e) {

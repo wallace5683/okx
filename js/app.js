@@ -1404,6 +1404,7 @@ async function openSignal(side, resume) {
 // 공유 설정: 내 이름, 사람별로 텔레그램 신호 받기 / 차트에 그림 보기
 async function openShare() {
   if (!user) { toast('공유 기능은 로그인 후에 쓸 수 있어요', false); return; }
+  try { await fnCall('people'); } catch {}         // 가입한 사람 모두를 목록에 (서버 함수 v6.4부터)
   await loadPeople();
   const rows = [...people].filter(([id]) => id !== user.id).sort((a, b) => a[1].localeCompare(b[1]));
   dlgOpen('공유 설정', `<div class="frow"><label>내 이름 (다른 사람에게 보이는 이름) <input type="text" id="shName" maxlength="40" value="${escH(people.get(user.id) || '')}"></label></div>
