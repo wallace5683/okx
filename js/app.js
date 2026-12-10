@@ -787,6 +787,13 @@ function shapeSVG(d, i, V, preview) {
   const handle = (x, y, h) => !on ? '' : touchUI
     ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="9" stroke="${col}"/><circle class="h hbig" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="22"/>`
     : `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>`;
+  if (d.type === 'vline') {                                     // 수직선: 시간 표시 (미래 빈 곳에도)
+    const x = V.X(d.t), B = g.y + g.height;
+    out += `<line x1="${x}" y1="${g.y}" x2="${x}" y2="${B}" stroke="${col}" stroke-width="${on ? 2 : 1.3}"/>`;
+    if (!preview) out += `<line class="hit" data-i="${i}" x1="${x}" y1="${g.y}" x2="${x}" y2="${B}"/>`;
+    out += handle(x, g.y + g.height / 2, 0);
+    return out;
+  }
   if (d.type === 'hline') {
     const y = V.Y(d.p);
     out += `<line x1="${g.x}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
@@ -858,10 +865,17 @@ function shapeSVG(d, i, V, preview) {
 function byTag(d, V, text, other) {
   const g = V.g; let x, y;
   if (d.type === 'hline') { x = g.x + 6; y = V.Y(d.p) - 6; }
+  else if (d.type === 'vline') { x = V.X(d.t) + 4; y = g.y + 18; }
   else if (d.type === 'pen') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
   else { x = V.X(d.a.t); y = V.Y(d.a.p) - 8; }
   const t = (other ? '👤 ' : '⇪ ') + text, w = t.length * 7 + 10;
   return `<g class="bytag"><rect x="${x}" y="${y - 13}" width="${w}" height="16" rx="3" fill="#0e1116" fill-opacity="0.85" stroke="${esc(d.color || '#888')}"/><text x="${x + 5}" y="${y - 1}" fill="#d7dde5">${escH(t)}</text></g>`;
+}
+const snapT = t => idxToT(Math.round(tToIdx(t)));             // 봉 위치에 맞추기 (미래 빈 곳 포함)
+function vLabel(d, V) {                                         // 수직선 시간 글자: 시간 축 위에 (차트 밖이라 잘라내기 없이)
+  const g = V.g, x = V.X(d.t); if (x < g.x || x > g.x + g.width) return '';
+  const B = g.y + g.height, lb = fmtT(d.t), w = lb.length * 6.8 + 12, col = esc(d.color || '#2962ff');
+  return `<rect x="${x - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3" fill="${col}"/><text x="${x}" y="${B + 15}" fill="#fff" text-anchor="middle">${lb}</text>`;
 }
 function drawRefresh() {
   let V; try { V = view(); } catch { V = null; }
@@ -885,7 +899,7 @@ function drawRefresh() {
     body += `<g class="guide"><line x1="${g.x}" y1="${gy}" x2="${R}" y2="${gy}"/><line x1="${gx}" y1="${g.y}" x2="${gx}" y2="${g.y + g.height}"/>`
       + `<circle cx="${gx}" cy="${gy}" r="4"/><rect x="${R + 1}" y="${gy - 10}" width="70" height="20" rx="3"/><text x="${R + 5}" y="${gy + 4}">${fmtP(V.pt(gx, gy).p)}</text></g>`;
   }
-  ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>`;
+  ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>${[...others, ...drawings, ...(pending ? [pending] : [])].filter(d => d.type === 'vline').map(d => vLabel(d, V)).join('')}`;
   placeSelBar(V);
 }
 // ---------- 터치(모바일) 전용: 선택한 그림 위에 뜨는 작은 메뉴 ----------
@@ -916,6 +930,7 @@ function placeSelBar(V) {
   // 그림의 위쪽 끝 위에 띄우고, 자리가 없으면 아래쪽에
   const g = V.g, ys = [], xs = [];
   if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(g.x + g.width / 2); }
+  else if (d.type === 'vline') { ys.push(g.y + 60); xs.push(V.X(d.t)); }
   else if (d.type === 'pen') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
   else { xs.push(V.X(d.a.t), V.X(d.b.t)); ys.push(V.Y(d.a.p), V.Y(d.b.p)); }
   if (d.type === 'fib') { const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];
@@ -993,11 +1008,13 @@ ov.addEventListener('pointerdown', e => {
     try { ov.setPointerCapture(e.pointerId); } catch {}
     guide = { x, y };
     if (tool === 'hline') { pending = { type:'hline', p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
+    if (tool === 'vline') { pending = { type:'vline', t:snapT(pt.t), color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); tdraw = { x, y, second:false }; }
     else { pending.b = pt; tdraw = { x, y, second:true }; }             // 두 번째 점: 톡 누르고 끌어서 맞추기
     changed(); return;
   }
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
+  if (tool === 'vline') { drawings.push({ type:'vline', t:snapT(pt.t), color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); changed(); return; }
   pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 });
@@ -1013,7 +1030,7 @@ window.addEventListener('pointermove', e => {
     if (tdraw && e.pointerType === 'mouse') return;
     const V = view(); if (!V) return; const [x, y] = evXY(e), pt = V.pt(x, y);
     if (tdraw) guide = { x, y };
-    if (pending.type === 'hline') pending.p = pt.p; else pending.b = pt;
+    if (pending.type === 'hline') pending.p = pt.p; else if (pending.type === 'vline') pending.t = snapT(pt.t); else pending.b = pt;
     changed(); return;
   }
   if (!dragD) return;
@@ -1022,6 +1039,7 @@ window.addEventListener('pointermove', e => {
   const dp = V.pt(x, y).p - V.pt(dragD.x, dragD.y).p, di = (x - dragD.x) / V.step;
   const mv = q => ({ t: idxToT(tToIdx(q.t) + di), p: q.p + dp });
   if (d.type === 'hline') d.p = o.p + dp;
+  else if (d.type === 'vline') d.t = snapT(idxToT(tToIdx(o.t) + di));
   else if (d.type === 'pen') d.pts = o.pts.map(mv);
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
