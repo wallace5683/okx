@@ -1277,7 +1277,7 @@ function nowText() { const d = new Date(); return `${d.getFullYear()}-${pad2(d.g
 async function fireAlert(x, up, price, line, k) {
   const d = x.d, what = x.label;
   const title = `${S.inst} ${S.tf} ${what} ${up ? '위로 돌파' : '아래로 이탈'}`;
-  const text = `[OKX 알람] ${title}\n가격 ${fmtP(price)} / 선 ${fmtP(line)}\n기준 ${d.alert.basis === 'close' ? S.tf + ' 봉 마감' : '실시간 가격'}`
+  const text = `${up ? '🟢🔺' : '🔴🔻'} [OKX 알람] ${title}\n가격 ${fmtP(price)} / 선 ${fmtP(line)}\n기준 ${d.alert.basis === 'close' ? S.tf + ' 봉 마감' : '실시간 가격'}`
     + (d.alert.memo ? `\n메모: ${d.alert.memo}` : '') + `\n시각 ${nowText()}`;
   toast(title + ` · ${fmtP(price)}`, up);
   beep();
