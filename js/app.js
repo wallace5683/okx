@@ -88,6 +88,7 @@ let firstDraw = true;
 const sliderH = () => matchMedia('(pointer:coarse)').matches ? 40 : 28;     // 아래 이동 막대 높이 (폰은 더 두껍게)
 let ws = null, pingTimer = null;
  
+const tfLabel = k => (TFS.find(x => x[0] === k) || [, , , k])[3];
 const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[2];
  
 function showMsg(text, info) {
@@ -1690,14 +1691,15 @@ function tgForm() {
       <button type="button" class="add" id="tFind">채팅 ID 찾기</button><button type="button" class="add" id="tTest">테스트 보내기</button></div>
     <p class="hint" id="tMsg">토큰은 이 브라우저에만 저장되고 GitHub에는 올라가지 않아요.</p>`;
   const dcSec = !user ? '' : `<h3>돈치안 갱신 알람 · 신고가·신저가</h3>
-    <p class="hint">돈치안 채널 상단이 새로 높아지면(이전 N봉 최고가를 넘으면) 또는 하단이 새로 낮아지면 텔레그램으로 알려 줘요. 지금 보는 종목·시간 단위에 만들어집니다.</p>
+    <p class="hint">돈치안 채널 상단이 새로 높아지면(이전 N봉 최고가를 넘으면) 또는 하단이 새로 낮아지면 텔레그램으로 알려 줘요. 지금 보는 종목에, 고른 시간봉(기본 15분)으로 만들어집니다. 만든 알람의 시간봉은 아래 목록에서 바꿀 수 있어요.</p>
     <div class="frow wrap">
+      <label>시간봉 <select id="dcTf">${TFS.map(([k, , , l]) => `<option value="${k}" ${k === '15m' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>채널 <select id="dcP">${I().p.map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
       <label>종류 <select id="dcSide"><option value="hh">상단 갱신 (신고가)</option><option value="ll">하단 갱신 (신저가)</option><option value="both">둘 다</option></select></label>
       <label>기준 <select id="dcBasis"><option value="price">실시간 (뚫는 순간)</option><option value="close">봉 마감</option></select></label>
       <label>반복 <select id="dcRep"><option value="every">매번 (봉마다 한 번)</option><option value="once">한 번만</option></select></label>
       <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
-      <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} ${escH(S.tf)} 에 추가</button></div>
+      <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} 에 추가</button></div>
     <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
   return acct + dcSec + guestTg + `
     <h3>${escH(S.inst)} 알람</h3>
@@ -1718,14 +1720,14 @@ function openTg() {
       : data.length ? `<ul class="log">${data.map(a => `<li>${escH(new Date(a.at).toLocaleString('ko-KR', { hour12:false }))} · ${escH(a.msg)} · ${escH(a.result)}</li>`).join('')}</ul>`
       : '<p class="hint">아직 서버가 보낸 알람이 없어요.</p>';
   };
-  const dcText = r => `${r.inst} ${r.tf} · 돈치안 ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${r.repeat === 'every' ? '매번' : '한 번'}`;
+  const dcText = r => `${r.inst} · 돈치안 ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${r.repeat === 'every' ? '매번' : '한 번'}`;
   const loadDc = async () => {
     if (!user || !$('dcList')) return;
     let { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled, shared').eq('user_id', user.id).eq('kind', 'dc');
     if (error && /shared/i.test(errText(error))) ({ data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled').eq('user_id', user.id).eq('kind', 'dc'));
     if (!$('dcList')) return;
     $('dcList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))} (Supabase에 update-2.sql을 실행했는지 확인)</p>`
-      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(dcText(r))}</td>
+      : data.length ? `<table class="dt">${data.map(r => `<tr><td><select data-dctf="${escH(r.id)}" data-was="${escH(r.tf || '')}">${TFS.map(([k, , , l]) => `<option value="${k}" ${k === r.tf ? 'selected' : ''}>${l}</option>`).join('')}</select></td><td>${escH(dcText(r))}</td>
           <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
           ${'shared' in r ? `<td><label class="ck"><input type="checkbox" data-dcsh="${escH(r.id)}" data-was="${!!r.shared}" ${r.shared ? 'checked' : ''}> 👥 공유</label></td>` : ''}
           <td><button type="button" class="del" data-dcdel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
@@ -1752,7 +1754,7 @@ function openTg() {
       if (e.target.dataset.adel) { const d = drawings[+e.target.dataset.adel]; if (d) { delete d.alert; saveDrawings(); changed(); redraw(); } return; }
       if (id === 'uLogin') login();
       if (id === 'dcAdd') {
-        const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:S.tf, dc_p:+$('dcP').value, dc_side:$('dcSide').value,
+        const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:$('dcTf').value, dc_p:+$('dcP').value, dc_side:$('dcSide').value,
           basis:$('dcBasis').value, repeat:$('dcRep').value, dir:'any', memo:'', enabled:true, label:'돈치안 ' + $('dcP').value };
         if ($('dcShare').checked) row.shared = true;
         let { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
@@ -1806,6 +1808,12 @@ function openTg() {
         if (c.dataset.was === String(c.checked)) continue;
         c.dataset.was = String(c.checked);
         sbc.from('alert_lines').update({ enabled:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcon).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
+      }
+      for (const c of $('dlgBody').querySelectorAll('[data-dctf]')) {           // 돈치안 알람 시간봉 바꾸기
+        if (c.dataset.was === c.value) continue;
+        c.dataset.was = c.value;
+        sbc.from('alert_lines').update({ tf:c.value }).eq('user_id', user.id).eq('id', c.dataset.dctf)
+          .then(({ error }) => toast(error ? '저장 실패: ' + errText(error) : '돈치안 알람 시간봉을 ' + tfLabel(c.value) + '으로 바꿨어요', !error));
       }
       for (const c of $('dlgBody').querySelectorAll('[data-dcsh]')) {
         if (c.dataset.was === String(c.checked)) continue;
