@@ -511,15 +511,17 @@ function scaleY(base, factor) {      // 가운데를 기준으로 늘이기/줄�
     const w = where(e); if (!w) return;
     // 차트 안을 끌면: 좌우는 ECharts가 시간 이동, 위아래는 여기서 가격 이동 (트레이딩뷰처럼)
     const base = w === 'axis' ? (yR || curRange()) : yR; if (w === 'axis' && !base) return;
-    drag = { w, y:e.clientY, base, h:gridRect().height };
+    drag = { w, x:e.clientX, y:e.clientY, base, h:gridRect().height };
     if (w === 'axis') { el.setPointerCapture(e.pointerId); e.preventDefault(); }
   });
   el.addEventListener('pointermove', e => {
     if (!drag) { el.style.cursor = where(e) === 'axis' ? 'ns-resize' : ''; return; }
     if (fingers.size > 1) { drag = null; return; }
     let dy = (e.clientY - drag.y) * (SC().invert && drag.w === 'plot' ? -1 : 1);   // 뒤집힌 눈금이면 끄는 방향도 반대로
-    if (drag.w === 'plot' && !drag.base) {     // 가격 자동 상태: 위아래로 조금 이상 끌면 그때부터 가격도 이동
-      if (Math.abs(dy) < 8) return;
+    if (drag.w === 'plot' && !drag.base) {     // 가격 자동 상태: 좌우로 끌면 자동 맞춤 유지 (트레이딩뷰처럼), 분명히 위아래로 끌 때만 가격도 이동
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { drag.horiz = true; }
+      if (drag.horiz || Math.abs(dy) < 40 || Math.abs(dy) < Math.abs(dx) * 2) return;
       drag.base = curRange(); drag.y = e.clientY; dy = 0; if (!drag.base) { drag = null; return; }
     }
     if (drag.w === 'axis') scaleY(drag.base, Math.exp(dy * 0.006));    // 위로 끌면 늘어남, 아래로 끌면 줄어듦
@@ -591,6 +593,18 @@ scaleMenu.addEventListener('click', e => { const b = e.target.closest('[data-sm]
 document.addEventListener('pointerdown', e => { if (!scaleMenu.hidden && !scaleMenu.contains(e.target) && e.target.id !== 'btnScale') closeScaleMenu(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeScaleMenu();
+  // 키보드 ← → : 한 봉씩 이동 (Shift를 같이 누르면 10봉), End: 최근 봉으로
+  if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'End')
+      && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName) && !dlg.open) {
+    e.preventDefault();
+    if (e.key === 'End') { firstDraw = true; render(); return; }
+    const z = (chart.getOption().dataZoom || [])[0]; if (!z || z.startValue == null) return;
+    const total = candles.length + futureLen(), step = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1);
+    let s = z.startValue + step, en = z.endValue + step;
+    if (s < 0) { en -= s; s = 0; } if (en > total - 1) { s -= en - (total - 1); en = total - 1; }
+    chart.dispatchAction({ type:'dataZoom', dataZoomIndex:0, startValue:s, endValue:en });
+    return;
+  }
   if (!e.altKey || /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
   const k = { r:'reset', i:'invert', p:'m:pct', l:'m:log' }[e.key.toLowerCase()];
   if (k) { e.preventDefault(); scaleAct(k); }
