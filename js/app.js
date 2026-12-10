@@ -32,7 +32,7 @@ const IND_DEF = {
   smaLen:200, smaCol:'#F23645',
 };
  
-const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', bars:3000, rulerAhead:80, ind:IND_DEF,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'30m', bars:3000, rulerAhead:80, ind:IND_DEF,
   show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
 let S;
@@ -88,7 +88,7 @@ let firstDraw = true;
 const sliderH = () => matchMedia('(pointer:coarse)').matches ? 40 : 28;     // 아래 이동 막대 높이 (폰은 더 두껍게)
 let ws = null, pingTimer = null;
  
-const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[2];
+const tfInfo = () => TFS.find(x => x[0] === S.tf) || TFS[3];
  
 function showMsg(text, info) {
   const m = $('msg');
@@ -101,7 +101,7 @@ function setConn(state, text) {
  
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
-if (!TFS.some(x => x[0] === S.tf)) S.tf = '15m';
+if (!TFS.some(x => x[0] === S.tf)) S.tf = '30m';
 $('tfs').innerHTML = TFS.map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('');
 // 설정창 위쪽에서 돈치안 기간을 바로 입력 (예: 10 / 40 / 160, 입력 후 Enter 또는 다른 곳 클릭)
 function periodInputs() {
