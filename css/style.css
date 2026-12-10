@@ -210,3 +210,6 @@ body.touch #btnScale{width:36px;height:36px;bottom:56px;right:18px}
 #scaleMenu hr{border:0;border-top:1px solid var(--line);margin:5px 0}
 body.touch #scaleMenu button{padding:11px 14px}
 @media(max-width:600px){#scaleMenu .key{display:none}}
+.zoomBtns button[aria-pressed=false]{color:var(--mute);opacity:.6}
+.zoomBtns button[aria-pressed=true]{color:var(--accent)}
+#zRuler,#zLatest{font-size:16px}

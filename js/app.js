@@ -139,7 +139,8 @@ $('instForm').addEventListener('submit', e => {
   S.inst = v; $('inst').value = v; save(); reload();
 });
 $('bars').addEventListener('change', () => { S.bars = +$('bars').value; save(); reload(); });
-$('btnLatest').addEventListener('click', () => { firstDraw = true; render(); });
+$('zLatest').addEventListener('click', () => { firstDraw = true; render(); });
+$('zRuler').addEventListener('click', () => { S.show.ruler = S.show.ruler ? 0 : 1; save(); buildToggles(); render(); });
 $('btnPanel').addEventListener('click', () => {
   const p = $('panel'); p.hidden = !p.hidden;
   $('btnPanel').setAttribute('aria-expanded', !p.hidden);
@@ -308,6 +309,7 @@ function fmtT(t) {
 function render() {
   const n = candles.length; if (!n) return;
   const ms = tfInfo()[2], total = n + futureLen(), sh = S.show, last = candles[n - 1], d = I();
+  $('zRuler').setAttribute('aria-pressed', sh.ruler ? 'true' : 'false');
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
  
