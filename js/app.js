@@ -921,7 +921,7 @@ function placeSelBar(V) {
     selBarKey = key;
     const b = (k, t, label) => `<button type="button" data-sb="${k}" title="${t}">${SB_ICON[k] || ''}${label ? `<span>${label}</span>` : ''}</button>`;
     selBar.innerHTML = (d.type === 'fib' ? b('set', '피보나치 설정', '설정') : '')
-      + (['trend', 'hline', 'fib'].includes(d.type) ? b('alert', '알람', '알람') : '')
+      + (d.type === 'hline' ? b('alert', '가격·알람', '가격·알람') : ['trend', 'fib'].includes(d.type) ? b('alert', '알람', '알람') : '')
       + b('share', '공유 켜기/끄기', '공유')
       + `<label class="sbc" title="선 색"><input type="color" data-sb="color" value="${esc(d.color || drawColor)}"></label>`
       + b('del', '지우기', '') + b('close', '선택 해제', '');
@@ -1088,7 +1088,7 @@ function dlgOpen(title, html, h) {
   if (!dlg.open) dlg.showModal();
 }
 $('dlgOk').addEventListener('click', () => { dlgH.ok && dlgH.ok(); dlgH = {}; dlg.close(); });
-$('dlgCancel').addEventListener('click', () => dlg.close());
+$('dlgCancel').addEventListener('click', () => { const h = dlgH; dlgH = {}; h.cancel && h.cancel(); dlg.close(); });
 dlg.addEventListener('close', () => { if (dlg.open) return; dlgH.cancel && dlgH.cancel(); dlgH = {}; });   // 늦게 온 닫힘 신호가 새 창을 건드리지 않게
 $('dlgReset').addEventListener('click', () => dlgH.reset && dlgH.reset());
 $('dlgSaveDef').addEventListener('click', () => dlgH.saveDef && dlgH.saveDef());
@@ -1373,8 +1373,24 @@ function alertForm(d, A) {
 function openAlert(i) {
   const d = drawings[i]; if (!d || !['trend', 'hline', 'fib'].includes(d.type)) return;
   const A = Object.assign({}, ALERT_DEF, d.alert || {});
-  dlgOpen({ trend:'추세선', hline:'수평선', fib:'피보나치' }[d.type] + ' 알람', alertForm(d, A), {
+  const hl = d.type === 'hline', p0 = d.p;
+  if (hl && !d.alert) A.on = false;            // 수평선: 가격만 고치려고 연 경우 알람이 저절로 켜지지 않게
+  const priceRow = !hl ? '' : `<div class="sgRow"><div class="sgTop"><b>가격</b>
+      <input type="number" inputmode="decimal" step="any" id="hP" value="${fmtP(d.p)}"></div>
+    <div class="sgBtns"><button type="button" data-hs="-1" title="한 칸 내리기">▼</button><button type="button" data-hs="1" title="한 칸 올리기">▲</button>
+      <button type="button" data-hcur="1">현재가</button></div></div><h3>알람</h3>`;
+  const setP = (v, typed) => { if (v > 0) { d.p = typed ? +v.toFixed(8) : roundP(v); changed(); } };
+  dlgOpen(hl ? '수평선 설정' : { trend:'추세선', fib:'피보나치' }[d.type] + ' 알람', priceRow + alertForm(d, A), {
+    live: () => { if (hl && document.activeElement === $('hP')) setP(parseFloat($('hP').value), true); },
+    click: e => {
+      const b = e.target.closest('button'); if (!b || !hl) return;
+      if (b.dataset.hs) { setP(d.p + priceStep(d.p) * +b.dataset.hs); $('hP').value = fmtP(d.p); }
+      if (b.dataset.hcur && candles.length) { setP(candles[candles.length - 1].c); $('hP').value = fmtP(d.p); }
+    },
+    cancel: () => { if (hl && d.p !== p0) { d.p = p0; changed(); } },
     ok: () => {
+      if (hl) { const v = parseFloat($('hP').value); if (v > 0) d.p = +v.toFixed(8); }
+      if (hl && !d.alert && !$('aOn').checked) { saveDrawings(); changed(); return; }   // 가격만 바꿈
       d.id = d.id || newId();
       d.alert = { on:$('aOn').checked, dir:$('aDir').value, basis:$('aBasis').value, repeat:$('aRep').value,
         memo:$('aMemo').value.slice(0, 80), tf:S.tf, share:!!($('aShare') && $('aShare').checked) };
