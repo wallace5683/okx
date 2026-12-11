@@ -48,6 +48,7 @@ let insp = false;                              // 길게 눌러서 십자선·�
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
 const GROUPS = () => { const d = I(); return [
   ['dc', `돈치안 ${d.p.join('·')}`, d.up[1]], ['sma', `SMA ${d.smaLen}`, d.smaCol], ['bb', `볼린저 ${d.bbLen}, ${d.bbMult}`, d.bbCol]]; };
+const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
   return [
@@ -116,9 +117,9 @@ function periodInputs() {
 function buildToggles() {
   $('toggles').innerHTML = '<div class="grp"><b>지표</b>' + GROUPS().map(([k, label, col]) =>
     `<label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
-    + '</div><div class="grp sub"><b>돈치안 자세히</b>' + togglesList().map(([k,label,col]) =>
+    + '<button type="button" id="btnInd" class="ghost">지표 설정</button></div><div class="grp sub"><b>기타</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
-    + periodInputs() + '<button type="button" id="btnInd" class="ghost">지표 설정</button></div>';
+    + '</div>';
   buildLegend();
 }
 buildToggles();
@@ -1214,6 +1215,8 @@ function indForm(d) {
       <td><input type="color" id="iL${k}" value="${esc(d.lo[k])}"></td>
       <td><select id="iW${k}">${[1, 2, 3, 4].map(w => `<option ${w === d.w[k] ? 'selected' : ''}>${w}</option>`).join('')}</select></td></tr>`).join('')
     + `</tbody></table>
+    <h3>돈치안 선 보이기</h3><div class="dcShow">${togglesList().filter(t => DC_KEYS.includes(t[0])).map(([k, label, col]) =>
+      `<label class="ck"><input type="checkbox" data-sk="${k}" ${S.show[k] ? 'checked' : ''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')}</div>
     <div class="frow"><label>배경색 기준 채널 <select id="iBg">${[0, 1, 2].map(k => `<option value="${k}" ${k === d.bg ? 'selected' : ''}>${k + 1}번 (${d.p[k]})</option>`).join('')}</select></label></div>
     <div class="frow"><label>SMA 기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
     <label>SMA 색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label></div>
@@ -1223,7 +1226,7 @@ function indForm(d) {
     <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
 }
 function openInd() {
-  const before = structuredClone(S.ind);
+  const before = structuredClone(S.ind), beforeShow = { ...S.show };
   const read = () => {
     const d = S.ind;
     for (let k = 0; k < 3; k++) {
@@ -1236,13 +1239,14 @@ function openInd() {
     d.bbLen = Math.min(1000, Math.max(2, Math.round(num($('iBb').value, d.bbLen))));
     d.bbMult = Math.min(10, Math.max(0.1, num($('iBbM').value, d.bbMult)));
     d.bbCol = $('iBbC').value;
+    for (const c of $('dlgBody').querySelectorAll('[data-sk]')) S.show[c.dataset.sk] = c.checked ? 1 : 0;
     buildLegend(); render();
   };
   dlgOpen('지표 설정', indForm(S.ind), {
     live: read,
     ok: () => { read(); save(); buildToggles(); before.done = 1; },
-    cancel: () => { if (!before.done) { S.ind = before; buildLegend(); render(); } },
-    reset: () => { S.ind = structuredClone(IND_DEF); $('dlgBody').innerHTML = indForm(S.ind); buildLegend(); render(); },
+    cancel: () => { if (!before.done) { S.ind = before; S.show = beforeShow; buildLegend(); render(); } },
+    reset: () => { S.ind = structuredClone(IND_DEF); for (const k of DC_KEYS) S.show[k] = DEF.show[k]; $('dlgBody').innerHTML = indForm(S.ind); buildLegend(); render(); },
   });
 }
 $('toggles').addEventListener('click', e => { if (e.target.id === 'btnInd') openInd(); });
