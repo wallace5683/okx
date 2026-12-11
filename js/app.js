@@ -30,7 +30,7 @@ const IND_DEF = {
   w:[1, 1, 2],                                  // 선 굵기
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645',
-  bbLen:20, bbMult:2, bbCol:'#B388FF',          // 볼린저밴드 (기간, 표준편차 배수, 색)
+  smaW:2, bbLen:20, bbMult:2, bbCol:'#B388FF', bbW:1, bbFill:1,          // 볼린저밴드 (기간, 표준편차 배수, 색)
 };
  
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', bars:3000, rulerAhead:80, ind:IND_DEF,
@@ -46,6 +46,7 @@ try {
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
+const IND_NAME = { dc:'돈치안 설정', sma:'SMA 설정', bb:'볼린저밴드 설정' };
 const GROUPS = () => { const d = I(); return [
   ['dc', `돈치안 ${d.p.join('·')}`, d.up[1]], ['sma', `SMA ${d.smaLen}`, d.smaCol], ['bb', `볼린저 ${d.bbLen}, ${d.bbMult}`, d.bbCol]]; };
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
@@ -116,8 +117,8 @@ function periodInputs() {
 }
 function buildToggles() {
   $('toggles').innerHTML = '<div class="grp"><b>지표</b>' + GROUPS().map(([k, label, col]) =>
-    `<label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
-    + '<button type="button" id="btnInd" class="ghost">지표 설정</button></div><div class="grp sub"><b>기타</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
+    `<span class="gi"><label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label><button type="button" class="iset" data-iset="${k}" title="${IND_NAME[k]}">⚙</button></span>`).join('')
+    + '</div><div class="grp sub"><b>기타</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
     + '</div>';
   buildLegend();
@@ -169,7 +170,7 @@ $('legend').addEventListener('pointerdown', e => e.stopPropagation());
 $('legend').addEventListener('click', e => {
   const b = e.target.closest('button'), row = e.target.closest('.lg');
   if (b && b.dataset.fold) { S.show.lg = S.show.lg ? 0 : 1; save(); buildLegend(); return; }
-  if (b && b.dataset.set) { openInd(); return; }
+  if (b && b.dataset.set) { openInd(b.dataset.set); return; }
   const k = (b && b.dataset.eye) || (row && row.dataset.g); if (!k) return;
   S.show[k] = S.show[k] ? 0 : 1; save(); buildToggles(); render();
 });
@@ -354,7 +355,7 @@ function render() {
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
   const s200 = sma(d.smaLen);
   const dcOn = !!sh.dc, bb = sh.bb ? bollinger(d.bbLen, d.bbMult) : [[], [], []];
-  const bbFill = []; if (sh.bb) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
+  const bbFill = []; if (sh.bb && d.bbFill) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
  
   // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
   const [bh, bl] = dc[d.bg] || dc[1];
@@ -413,10 +414,10 @@ function render() {
         return { type:'polygon', shape:{ points:[a, c, e, b] }, style:{ fill:d.bbCol, opacity:0.08 },
           clipPath:{ type:'rect', shape:{ x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width, height:params.coordSys.height } } };
       } },
-    line('BB중간', bb[0], d.bbCol, 1, sh.bb, { step:false, lineStyle:{ color:d.bbCol, width:1, type:'dashed', opacity:0.8 } }),
-    line('BB상단', bb[1], d.bbCol, 1, sh.bb, { step:false }),
-    line('BB하단', bb[2], d.bbCol, 1, sh.bb, { step:false }),
-    line('SMA', s200, d.smaCol, 2, sh.sma, { step:false }),
+    line('BB중간', bb[0], d.bbCol, 1, sh.bb, { step:false, lineStyle:{ color:d.bbCol, width:d.bbW || 1, type:'dashed', opacity:0.8 } }),
+    line('BB상단', bb[1], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
+    line('BB하단', bb[2], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
+    line('SMA', s200, d.smaCol, d.smaW || 2, sh.sma, { step:false }),
     line('HH1', hh1, d.up[0], d.w[0], dcOn && sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], dcOn && sh.ll1),
     line('HH2', hh2, d.up[1], d.w[1], dcOn && sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], dcOn && sh.ll2),
     line('HH3', hh3, d.up[2], d.w[2], dcOn && sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], dcOn && sh.ll3),
@@ -1207,49 +1208,62 @@ $('dlgBody').addEventListener('click', e => dlgH.click && dlgH.click(e));
 const num = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
  
 // 지표 설정: 채널 기간·색·굵기, 배경 기준 채널, SMA
-function indForm(d) {
+const wSel = (id, v) => `<select id="${id}">${[1, 2, 3, 4].map(w => `<option ${w === v ? 'selected' : ''}>${w}</option>`).join('')}</select>`;
+function indForm(d, g) {
+  if (g === 'sma') return `<div class="frow"><label>기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
+    <label>색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label><label>굵기 ${wSel('iSmaW', d.smaW)}</label></div>
+    <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
+  if (g === 'bb') return `<div class="frow"><label>기간 <input type="number" min="2" max="1000" id="iBb" value="${d.bbLen}"></label>
+    <label>배수 (표준편차) <input type="number" min="0.1" max="10" step="0.1" id="iBbM" value="${d.bbMult}"></label></div>
+    <div class="frow"><label>색 <input type="color" id="iBbC" value="${esc(d.bbCol)}"></label><label>굵기 ${wSel('iBbW', d.bbW)}</label>
+    <label class="ck"><input type="checkbox" id="iBbF" ${d.bbFill ? 'checked' : ''}> 밴드 안쪽 배경</label></div>`;
   return `<table class="dt"><thead><tr><th>채널</th><th>기간</th><th>상단 색</th><th>하단 색</th><th>굵기</th></tr></thead><tbody>`
     + [0, 1, 2].map(k => `<tr><td>${k + 1}번</td>
       <td><input type="number" min="2" max="1000" step="1" id="iP${k}" value="${d.p[k]}"></td>
       <td><input type="color" id="iU${k}" value="${esc(d.up[k])}"></td>
       <td><input type="color" id="iL${k}" value="${esc(d.lo[k])}"></td>
-      <td><select id="iW${k}">${[1, 2, 3, 4].map(w => `<option ${w === d.w[k] ? 'selected' : ''}>${w}</option>`).join('')}</select></td></tr>`).join('')
+      <td>${wSel('iW' + k, d.w[k])}</td></tr>`).join('')
     + `</tbody></table>
-    <h3>돈치안 선 보이기</h3><div class="dcShow">${togglesList().filter(t => DC_KEYS.includes(t[0])).map(([k, label, col]) =>
+    <h3>선 보이기</h3><div class="dcShow">${togglesList().filter(t => DC_KEYS.includes(t[0])).map(([k, label, col]) =>
       `<label class="ck"><input type="checkbox" data-sk="${k}" ${S.show[k] ? 'checked' : ''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')}</div>
     <div class="frow"><label>배경색 기준 채널 <select id="iBg">${[0, 1, 2].map(k => `<option value="${k}" ${k === d.bg ? 'selected' : ''}>${k + 1}번 (${d.p[k]})</option>`).join('')}</select></label></div>
-    <div class="frow"><label>SMA 기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
-    <label>SMA 색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label></div>
-    <div class="frow"><label>볼린저 기간 <input type="number" min="2" max="1000" id="iBb" value="${d.bbLen}"></label>
-    <label>배수 <input type="number" min="0.1" max="10" step="0.1" id="iBbM" value="${d.bbMult}"></label>
-    <label>색 <input type="color" id="iBbC" value="${esc(d.bbCol)}"></label></div>
     <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
 }
-function openInd() {
+// 지표마다 따로 여는 설정 창 (돈치안 / SMA / 볼린저)
+function openInd(g = 'dc') {
   const before = structuredClone(S.ind), beforeShow = { ...S.show };
   const read = () => {
     const d = S.ind;
-    for (let k = 0; k < 3; k++) {
-      d.p[k] = Math.min(1000, Math.max(2, Math.round(num($('iP' + k).value, d.p[k]))));
-      d.up[k] = $('iU' + k).value; d.lo[k] = $('iL' + k).value; d.w[k] = +$('iW' + k).value;
+    if (g === 'dc') {
+      for (let k = 0; k < 3; k++) {
+        d.p[k] = Math.min(1000, Math.max(2, Math.round(num($('iP' + k).value, d.p[k]))));
+        d.up[k] = $('iU' + k).value; d.lo[k] = $('iL' + k).value; d.w[k] = +$('iW' + k).value;
+      }
+      d.bg = +$('iBg').value;
+      for (const c of $('dlgBody').querySelectorAll('[data-sk]')) S.show[c.dataset.sk] = c.checked ? 1 : 0;
+    } else if (g === 'sma') {
+      d.smaLen = Math.min(1000, Math.max(1, Math.round(num($('iSma').value, d.smaLen))));
+      d.smaCol = $('iSmaC').value; d.smaW = +$('iSmaW').value;
+    } else {
+      d.bbLen = Math.min(1000, Math.max(2, Math.round(num($('iBb').value, d.bbLen))));
+      d.bbMult = Math.min(10, Math.max(0.1, num($('iBbM').value, d.bbMult)));
+      d.bbCol = $('iBbC').value; d.bbW = +$('iBbW').value; d.bbFill = $('iBbF').checked ? 1 : 0;
     }
-    d.bg = +$('iBg').value;
-    d.smaLen = Math.min(1000, Math.max(1, Math.round(num($('iSma').value, d.smaLen))));
-    d.smaCol = $('iSmaC').value;
-    d.bbLen = Math.min(1000, Math.max(2, Math.round(num($('iBb').value, d.bbLen))));
-    d.bbMult = Math.min(10, Math.max(0.1, num($('iBbM').value, d.bbMult)));
-    d.bbCol = $('iBbC').value;
-    for (const c of $('dlgBody').querySelectorAll('[data-sk]')) S.show[c.dataset.sk] = c.checked ? 1 : 0;
     buildLegend(); render();
   };
-  dlgOpen('지표 설정', indForm(S.ind), {
+  const KEYS = { dc:['p', 'up', 'lo', 'w', 'bg'], sma:['smaLen', 'smaCol', 'smaW'], bb:['bbLen', 'bbMult', 'bbCol', 'bbW', 'bbFill'] }[g];
+  dlgOpen(IND_NAME[g], indForm(S.ind, g), {
     live: read,
     ok: () => { read(); save(); buildToggles(); before.done = 1; },
     cancel: () => { if (!before.done) { S.ind = before; S.show = beforeShow; buildLegend(); render(); } },
-    reset: () => { S.ind = structuredClone(IND_DEF); for (const k of DC_KEYS) S.show[k] = DEF.show[k]; $('dlgBody').innerHTML = indForm(S.ind); buildLegend(); render(); },
+    reset: () => {                                   // 이 지표만 기본값으로
+      for (const k of KEYS) S.ind[k] = structuredClone(IND_DEF[k]);
+      if (g === 'dc') for (const k of DC_KEYS) S.show[k] = DEF.show[k];
+      $('dlgBody').innerHTML = indForm(S.ind, g); buildLegend(); render();
+    },
   });
 }
-$('toggles').addEventListener('click', e => { if (e.target.id === 'btnInd') openInd(); });
+$('toggles').addEventListener('click', e => { const b = e.target.closest('[data-iset]'); if (b) { e.preventDefault(); openInd(b.dataset.iset); } });
  
 // 피보나치 설정: 레벨 추가·삭제·켜기/끄기·색, 가격/레벨 표시, 배경, 좌우 연장, 뒤집기
 function fibForm(F) {

@@ -259,3 +259,6 @@ body{height:100vh;height:100dvh;padding:0 env(safe-area-inset-right) env(safe-ar
 .dcShow{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px}
 .dcShow label{display:flex;align-items:center;gap:6px;font-size:13px;padding:3px 0}
 .dcShow .sw{width:14px;height:3px;border-radius:2px;flex:0 0 auto}
+.toggles .gi{display:inline-flex;align-items:center;gap:2px}
+.toggles .iset{background:none;border:1px solid var(--line);border-radius:999px;width:34px;height:34px;padding:0;color:var(--mute);cursor:pointer}
+.toggles .iset:hover{color:var(--accent);border-color:var(--accent)}
