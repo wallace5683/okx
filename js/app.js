@@ -46,9 +46,9 @@ try {
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
-const IND_NAME = { dc:'돈치안 설정', sma:'SMA 설정', bb:'볼린저밴드 설정' };
+const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
 const GROUPS = () => { const d = I(); return [
-  ['dc', `돈치안 ${d.p.join('·')}`, d.up[1]], ['sma', `SMA ${d.smaLen}`, d.smaCol], ['bb', `볼린저 ${d.bbLen}, ${d.bbMult}`, d.bbCol]]; };
+  ['dc', `DC ${d.p.join('·')}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}`, d.bbCol], ['sma', `SMA ${d.smaLen}`, d.smaCol]]; };
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
@@ -788,8 +788,8 @@ function tooltip(ps) {
     + `<div style="text-align:right;color:${chg>=0?C.up:C.down}">${chg>=0?'+':''}${chg.toFixed(2)}%</div>`
     + '<hr style="border:0;border-top:1px solid #2a323d;margin:4px 0">'
     + (!k.dcOn ? '' : row('HH3 ' + p[2], k.hh3[i], d.up[2]) + row('HH2 ' + p[1], k.hh2[i], d.up[1]) + row('HH1 ' + p[0], k.hh1[i], d.up[0]))
-    + (S.show.sma ? row('SMA' + d.smaLen, k.s200[i], d.smaCol) : '')
     + (S.show.bb ? row('BB 상단', k.bb[1][i], d.bbCol) + row('BB 중간', k.bb[0][i], d.bbCol) + row('BB 하단', k.bb[2][i], d.bbCol) : '')
+    + (S.show.sma ? row('SMA ' + d.smaLen, k.s200[i], d.smaCol) : '')
     + (!k.dcOn ? '' : row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2])) + '</div>';
 }
  
