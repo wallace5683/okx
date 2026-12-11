@@ -37,14 +37,16 @@ const IND_DEF = {
  
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
-const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:3000, rulerAhead:80, ind:IND_DEF,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:2000, barsV:2, rulerAhead:80, ind:IND_DEF,
   show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
-const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
+const BAR_OPTS = [1000, 2000, 3000, 5000];    // 불러올 봉 선택지 (기본 2000)
+// 기본을 3000 → 2000으로 바꿈: 예전 기본값(3000)을 그대로 쓰던 저장값은 2000으로
+const barsMig = (b, raw) => raw && raw.barsV !== 2 && (+b === 3000 || !b) ? 2000 : (BAR_OPTS.includes(+b) ? +b : 2000);
 let S;
 try {
   S = Object.assign({}, structuredClone(DEF), JSON.parse(localStorage.getItem('okxdc') || '{}'));
   S.show = Object.assign({}, DEF.show, S.show);
-  if (!BAR_OPTS.includes(+S.bars)) S.bars = 3000;
+  { const raw = JSON.parse(localStorage.getItem('okxdc') || '{}'); S.bars = barsMig(S.bars, raw); S.barsV = 2; }
   S.ind = bbMig(Object.assign(structuredClone(IND_DEF), S.ind), S.ind);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
@@ -81,7 +83,7 @@ function cloudSaveSettings() {
   clearTimeout(setTimer);
   const uid0 = user.id;
   setTimer = setTimeout(async () => {
-    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, itf:S.itf || '', bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
+    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, itf:S.itf || '', bars:S.bars, barsV:2, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
     const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
@@ -1697,7 +1699,7 @@ async function cloudLoadSettings() {
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
     if (typeof v.itf === 'string') S.itf = TFS.some(x => x[0] === v.itf) ? v.itf : '';
     if (Array.isArray(v.tfList) && v.tfList.length) S.tfList = v.tfList.filter(k => TFS.some(x => x[0] === k));
-    if (v.bars) S.bars = BAR_OPTS.includes(+v.bars) ? +v.bars : 3000;
+    if (v.bars) { S.bars = barsMig(v.bars, v); S.barsV = 2; }
     if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
     if (v.scale) S.scale = v.scale;
     if (v.show) S.show = Object.assign({}, DEF.show, v.show);
