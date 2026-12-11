@@ -902,13 +902,14 @@ function shapeSVG(d, i, V, preview) {
     out += handle(x, g.y + g.height / 2, 0);
     return out;
   }
-  if (d.type === 'hline') {
-    const y = V.Y(d.p);
-    out += `<line x1="${g.x}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
+  if (d.type === 'hline') {                                     // 수평선 (d.ray = 수평 레이: 찍은 시각부터 오른쪽으로만)
+    const y = V.Y(d.p), xr = d.ray ? V.X(d.t) : g.x, x0 = Math.max(g.x, xr);
+    if (x0 < R) out += `<line x1="${x0}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
+    if (d.ray && xr >= g.x && xr <= R) out += `<circle cx="${xr}" cy="${y}" r="2.5" fill="${col}"/>`;
     out += `<rect x="${R + 1}" y="${y - 9}" width="66" height="18" rx="3" fill="${col}"/><text x="${R + 5}" y="${y + 4}" fill="#fff">${fmtP(d.p)}</text>`;
-    if (!preview) out += `<line class="hit" data-i="${i}" x1="${g.x}" y1="${y}" x2="${R}" y2="${y}"/>`;
+    if (!preview && x0 < R) out += `<line class="hit" data-i="${i}" x1="${x0}" y1="${y}" x2="${R}" y2="${y}"/>`;
     if (d.alert && d.alert.on) out += bellSVG(R - 24, y - 20, col);
-    out += handle((g.x + R) / 2, y, 0);
+    out += handle(d.ray ? xr : (g.x + R) / 2, y, 0);
     return out;
   }
   if (d.type === 'pen') {                                       // 펜: 자유 곡선
@@ -972,7 +973,7 @@ function shapeSVG(d, i, V, preview) {
 // 그림 옆 작은 이름표 (공유한 사람 / 내 공유 표시)
 function byTag(d, V, text, other) {
   const g = V.g; let x, y;
-  if (d.type === 'hline') { x = g.x + 6; y = V.Y(d.p) - 6; }
+  if (d.type === 'hline') { x = d.ray ? Math.max(g.x, V.X(d.t)) + 6 : g.x + 6; y = V.Y(d.p) - 6; }
   else if (d.type === 'vline') { x = V.X(d.t) + 4; y = g.y + 18; }
   else if (d.type === 'pen') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
   else { x = V.X(d.a.t); y = V.Y(d.a.p) - 8; }
@@ -1037,7 +1038,7 @@ function placeSelBar(V) {
   const shb = selBar.querySelector('[data-sb=share]'); if (shb) shb.setAttribute('aria-pressed', !!d.shared);
   // 그림의 위쪽 끝 위에 띄우고, 자리가 없으면 아래쪽에
   const g = V.g, ys = [], xs = [];
-  if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(g.x + g.width / 2); }
+  if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(d.ray ? (Math.max(g.x, V.X(d.t)) + g.x + g.width) / 2 : g.x + g.width / 2); }
   else if (d.type === 'vline') { ys.push(g.y + 60); xs.push(V.X(d.t)); }
   else if (d.type === 'pen') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
   else { xs.push(V.X(d.a.t), V.X(d.b.t)); ys.push(V.Y(d.a.p), V.Y(d.b.p)); }
@@ -1115,12 +1116,14 @@ ov.addEventListener('pointerdown', e => {
     e.preventDefault();
     try { ov.setPointerCapture(e.pointerId); } catch {}
     guide = { x, y };
+    if (tool === 'hray') { pending = { type:'hline', ray:true, t:snapT(pt.t), p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (tool === 'hline') { pending = { type:'hline', p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (tool === 'vline') { pending = { type:'vline', t:snapT(pt.t), color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); tdraw = { x, y, second:false }; }
     else { pending.b = pt; tdraw = { x, y, second:true }; }             // 두 번째 점: 톡 누르고 끌어서 맞추기
     changed(); return;
   }
+  if (tool === 'hray') { drawings.push({ type:'hline', ray:true, t:snapT(pt.t), p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (tool === 'vline') { drawings.push({ type:'vline', t:snapT(pt.t), color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') pending.fib = fibTemplate(); changed(); return; }
@@ -1138,7 +1141,7 @@ window.addEventListener('pointermove', e => {
     if (tdraw && e.pointerType === 'mouse') return;
     const V = view(); if (!V) return; const [x, y] = evXY(e), pt = V.pt(x, y);
     if (tdraw) guide = { x, y };
-    if (pending.type === 'hline') pending.p = pt.p; else if (pending.type === 'vline') pending.t = snapT(pt.t); else pending.b = pt;
+    if (pending.type === 'hline') { pending.p = pt.p; if (pending.ray) pending.t = snapT(pt.t); } else if (pending.type === 'vline') pending.t = snapT(pt.t); else pending.b = pt;
     changed(); return;
   }
   if (!dragD) return;
@@ -1146,7 +1149,7 @@ window.addEventListener('pointermove', e => {
   if (!d) return;
   const dp = V.pt(x, y).p - V.pt(dragD.x, dragD.y).p, di = (x - dragD.x) / V.step;
   const mv = q => ({ t: idxToT(tToIdx(q.t) + di), p: q.p + dp });
-  if (d.type === 'hline') d.p = o.p + dp;
+  if (d.type === 'hline') { d.p = o.p + dp; if (d.ray) d.t = snapT(idxToT(tToIdx(o.t) + di)); }
   else if (d.type === 'vline') d.t = snapT(idxToT(tToIdx(o.t) + di));
   else if (d.type === 'pen') d.pts = o.pts.map(mv);
   else if (dragD.h === 'a') d.a = V.pt(x, y);
@@ -1320,7 +1323,7 @@ function alertTargets() {
   for (const d of drawings) {
     const A = d.alert; if (!A || !d.id) continue;
     if (d.type === 'fib') for (const v of A.levels || []) out.push({ id:d.id + '~' + v, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, v) }, label:'피보나치 ' + v });
-    else if (d.type === 'trend' || d.type === 'hline') out.push({ id:d.id, d, A, kind:d.type, line:d, label:d.type === 'hline' ? '수평선' : '추세선' });
+    else if (d.type === 'trend' || d.type === 'hline') out.push({ id:d.id, d, A, kind:d.type, line:d, label:d.type === 'hline' ? (d.ray ? '수평 레이' : '수평선') : '추세선' });
   }
   return out;
 }
@@ -1509,7 +1512,7 @@ function openAlert(i) {
     <div class="sgBtns"><button type="button" data-hs="-1" title="한 칸 내리기">▼</button><button type="button" data-hs="1" title="한 칸 올리기">▲</button>
       <button type="button" data-hcur="1">현재가</button></div></div><h3>알람</h3>`;
   const setP = (v, typed) => { if (v > 0) { d.p = typed ? +v.toFixed(8) : roundP(v); changed(); } };
-  dlgOpen(hl ? '수평선 설정' : { trend:'추세선', fib:'피보나치' }[d.type] + ' 알람', priceRow + alertForm(d, A), {
+  dlgOpen(hl ? (d.ray ? '수평 레이 설정' : '수평선 설정') : { trend:'추세선', fib:'피보나치' }[d.type] + ' 알람', priceRow + alertForm(d, A), {
     live: () => { if (hl && document.activeElement === $('hP')) setP(parseFloat($('hP').value), true); },
     click: e => {
       const b = e.target.closest('button'); if (!b || !hl) return;
@@ -1807,7 +1810,7 @@ const randCode = () => { const a = new Uint8Array(18); crypto.getRandomValues(a)
 // 알람·텔레그램 창: 로그인·텔레그램 연결, 알람 목록, 최근 알람
 function tgForm() {
   const t = TG();
-  const list = drawings.map((d, i) => d.alert ? `<tr><td>${{ trend:'추세선', hline:'수평선', fib:'피보나치 ' + (d.alert.levels || []).join(', ') }[d.type] || ''}</td>
+  const list = drawings.map((d, i) => d.alert ? `<tr><td>${{ trend:'추세선', hline:d.ray ? '수평 레이' : '수평선', fib:'피보나치 ' + (d.alert.levels || []).join(', ') }[d.type] || ''}</td>
       <td>${{ any:'벗어나면', up:'위로 돌파', down:'아래로 이탈' }[d.alert.dir] || ''}${d.alert.basis === 'close' ? ' · ' + escH(d.alert.tf || '') + ' 마감' : ''}</td>
       <td>${escH(d.alert.memo || '')}</td>
       <td><label class="ck"><input type="checkbox" data-aon="${i}" ${d.alert.on ? 'checked' : ''}> 켜짐</label></td>
