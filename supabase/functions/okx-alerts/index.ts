@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.8 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-08 v6.9 (피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -140,9 +140,9 @@ async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[
       upd.last_side = 0; if (newH || newL) upd.last_bar = t;
     } else if ((newH || newL) && r.last_bar !== t) {
       const what = [newH ? "상단 갱신 (신고가)" : "", newL ? "하단 갱신 (신저가)" : ""].filter(Boolean).join(" · ");
-      const title = `${r.inst} ${r.tf} 돈치안 ${p} ${what}`;
+      const title = `${r.inst} ${r.tf} DC ${p} ${what}`;
       // 상단 갱신 🟢⬆ / 하단 갱신 🔴⬇ 이 한눈에 보이게
-      const text = `${r.inst} ${r.tf} 돈치안 ${p}${r.basis === "close" ? " (봉 마감 기준)" : ""}\n`
+      const text = `${r.inst} ${r.tf} DC ${p}${r.basis === "close" ? " (봉 마감 기준)" : ""}\n`
         + (newH ? `상단 갱신 🟢⬆(신고가)\n고가 ${fmt(+cur[2])} / 이전 ${p}봉 최고 ${fmt(hh)}\n` : "")
         + (newL ? `하단 갱신 🔴⬇(신저가)\n저가 ${fmt(+cur[3])} / 이전 ${p}봉 최저 ${fmt(ll)}\n` : "")
         + (r.memo ? `메모: ${r.memo}\n` : "") + `시각 ${kst()}`;
