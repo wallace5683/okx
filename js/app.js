@@ -889,6 +889,12 @@ function durText(ms) {
 }
 // 알람이 켜진 선 옆에 작은 종 표시
 const bellSVG = (x, y, col) => `<g transform="translate(${x},${y})"><rect width="16" height="16" rx="4" fill="#0e1116" stroke="${col}"/><path d="M8 3.5c-2 0-3 1.4-3 3.2V9l-1 1.6h8L11 9V6.7c0-1.8-1-3.2-3-3.2zM6.8 12a1.2 1.2 0 0 0 2.4 0" fill="none" stroke="#ffd54f" stroke-width="1.2"/></g>`;
+// 선 굵기(d.w 1~4)와 모양(d.ls: 실선 / dash 파선 / dot 점선)
+const DASH = { dash:'7 5', dot:'1.5 4' };
+function LA(d, on, base) {
+  const w = (d.w || base) + (on ? 0.8 : 0), da = DASH[d.ls];
+  return `stroke-width="${w}"${da ? ` stroke-dasharray="${da}" stroke-linecap="round"` : ''}`;
+}
 function shapeSVG(d, i, V, preview) {
   const col = esc(d.color || '#2962ff'), on = i === sel, g = V.g, R = g.x + g.width;
   let out = '';
@@ -897,14 +903,14 @@ function shapeSVG(d, i, V, preview) {
     : `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>`;
   if (d.type === 'vline') {                                     // 수직선: 시간 표시 (미래 빈 곳에도)
     const x = V.X(d.t), B = g.y + g.height;
-    out += `<line x1="${x}" y1="${g.y}" x2="${x}" y2="${B}" stroke="${col}" stroke-width="${on ? 2 : 1.3}"/>`;
+    out += `<line x1="${x}" y1="${g.y}" x2="${x}" y2="${B}" stroke="${col}" ${LA(d, on, 1.3)}/>`;
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x}" y1="${g.y}" x2="${x}" y2="${B}"/>`;
     out += handle(x, g.y + g.height / 2, 0);
     return out;
   }
   if (d.type === 'hline') {                                     // 수평선 (d.ray = 수평 레이: 찍은 시각부터 오른쪽으로만)
     const y = V.Y(d.p), xr = d.ray ? V.X(d.t) : g.x, x0 = Math.max(g.x, xr);
-    if (x0 < R) out += `<line x1="${x0}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="${on?2:1.3}"/>`;
+    if (x0 < R) out += `<line x1="${x0}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" ${LA(d, on, 1.3)}/>`;
     if (d.ray && xr >= g.x && xr <= R) out += `<circle cx="${xr}" cy="${y}" r="2.5" fill="${col}"/>`;
     out += `<rect x="${R + 1}" y="${y - 9}" width="66" height="18" rx="3" fill="${col}"/><text x="${R + 5}" y="${y + 4}" fill="#fff">${fmtP(d.p)}</text>`;
     if (!preview && x0 < R) out += `<line class="hit" data-i="${i}" x1="${x0}" y1="${y}" x2="${R}" y2="${y}"/>`;
@@ -914,7 +920,7 @@ function shapeSVG(d, i, V, preview) {
   }
   if (d.type === 'pen') {                                       // 펜: 자유 곡선
     const pts = (d.pts || []).map(q => `${V.X(q.t).toFixed(1)},${V.Y(q.p).toFixed(1)}`).join(' ');
-    out += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${on ? 3 : 2}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    out += `<polyline points="${pts}" fill="none" stroke="${col}" ${LA(d, on, 2)} stroke-linecap="round" stroke-linejoin="round"/>`;
     if (!preview) out += `<polyline class="hit" data-i="${i}" points="${pts}"/>`;
     return out;
   }
@@ -940,7 +946,7 @@ function shapeSVG(d, i, V, preview) {
   } else if (d.type === 'trend') {
     let ex = x2, ey = y2;
     if (d.extR && x2 !== x1) { ex = x2 > x1 ? R : g.x; ey = y2 + (y2 - y1) / (x2 - x1) * (ex - x2); }   // 오른쪽(끝점 방향)으로 연장
-    out += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${on?2:1.5}"/>`;
+    out += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" ${LA(d, on, 1.5)}/>`;
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}"/>`;
     if (d.alert && d.alert.on) out += bellSVG(x2 + 8, y2 - 18, col);
   } else if (d.type === 'fib') {
@@ -1013,29 +1019,46 @@ function drawRefresh() {
 }
 // ---------- 터치(모바일) 전용: 선택한 그림 위에 뜨는 작은 메뉴 ----------
 const SB_ICON = {
+  grip:'<svg viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></g></svg>',
+  pen:'<svg viewBox="0 0 24 24"><path d="M5 16l9.5-9.5 3 3L8 19H5z"/><path d="M13 8l3 3"/></svg>',
   set:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
   alert:'<svg viewBox="0 0 24 24"><path d="M12 4c-3 0-5 2.2-5 5v4l-2 3h14l-2-3V9c0-2.8-2-5-5-5zM10 19a2 2 0 0 0 4 0"/></svg>',
   del:'<svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>',
   close:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   share:'<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>' };
+const lineIcon = (w, ls) => `<svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-width="${w}"${DASH[ls] ? ` stroke-dasharray="${ls === 'dot' ? '1 3.2' : '4.5 3'}"` : ''}/></svg>`;
+const SB_W = [1, 2, 3, 4], SB_LS = [['', '실선'], ['dash', '파선'], ['dot', '점선']];
+// 선택 막대 위치: 그립(⠿)으로 끌어서 옮기면 그 자리에 고정 (트레이딩뷰처럼). 그립을 더블클릭하면 다시 그림을 따라다님
+let sbPin = null; try { sbPin = JSON.parse(localStorage.getItem('okxsbpin') || 'null'); } catch {}
 let selBarKey = '';
 function setTouchUI(on) { if (touchUI === on) return; touchUI = on; document.body.classList.toggle('touch', on); lastKey = ''; if (candles.length) render(); changed(); }
 document.body.classList.toggle('touch', touchUI);
 function placeSelBar(V) {
   const d = sel >= 0 ? drawings[sel] : null;
   if (!d || dragD || pending || tool !== 'cursor') { selBar.hidden = true; selBarKey = ''; return; }
-  const key = sel + ':' + d.type;
+  const key = sel + ':' + d.type + ':' + touchUI;
   if (key !== selBarKey) {
     selBarKey = key;
-    const b = (k, t, label) => `<button type="button" data-sb="${k}" title="${t}">${SB_ICON[k] || ''}${label ? `<span>${label}</span>` : ''}</button>`;
-    selBar.innerHTML = (d.type === 'fib' ? b('set', '피보나치 설정', '설정') : '')
-      + (d.type === 'hline' ? b('alert', '가격·알람', '가격·알람') : ['trend', 'fib'].includes(d.type) ? b('alert', '알람', '알람') : '')
-      + b('share', '공유 켜기/끄기', '공유')
-      + `<label class="sbc" title="선 색"><input type="color" data-sb="color" value="${esc(d.color || drawColor)}"></label>`
-      + b('del', '지우기', '') + b('close', '선택 해제', '');
+    const b = (k, t, inner) => `<button type="button" data-sb="${k}" title="${t}">${inner || SB_ICON[k] || ''}</button>`;
+    const lined = ['trend', 'hline', 'vline', 'pen'].includes(d.type), hl = d.type === 'hline';
+    selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
+      + `<label class="sbc" title="선 색">${SB_ICON.pen}<i class="cbar"></i><input type="color" data-sb="color" value="${esc(d.color || drawColor)}"></label>`
+      + (lined ? b('w', '선 굵기', '') + b('ls', '선 모양', '') : '')
+      + `<span class="sep"></span>`
+      + (d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
+      + (d.type === 'fib' ? b('alert', '알람') : '')
+      + b('share', '공유 켜기/끄기') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
+      + '<div class="sbpop" hidden></div>';
   }
   selBar.hidden = false;
   const shb = selBar.querySelector('[data-sb=share]'); if (shb) shb.setAttribute('aria-pressed', !!d.shared);
+  const cb = selBar.querySelector('.cbar'); if (cb) cb.style.background = esc(d.color || drawColor);
+  const wb = selBar.querySelector('[data-sb=w]'); if (wb) wb.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 6h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 18.5h16" stroke-width="3.2"/></svg>' + `<span>${d.w || 1}px</span>`;
+  const lb = selBar.querySelector('[data-sb=ls]'); if (lb) lb.innerHTML = lineIcon(1.6, d.ls || '');
+  if (sbPin) {                                          // 옮겨 둔 자리
+    const W = ov.clientWidth, H = ov.clientHeight, w = selBar.offsetWidth, h = selBar.offsetHeight;
+    selBar.style.left = Math.max(2, Math.min(W - w - 2, sbPin.x)) + 'px'; selBar.style.top = Math.max(2, Math.min(H - h - 2, sbPin.y)) + 'px'; return;
+  }
   // 그림의 위쪽 끝 위에 띄우고, 자리가 없으면 아래쪽에
   const g = V.g, ys = [], xs = [];
   if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(d.ray ? (Math.max(g.x, V.X(d.t)) + g.x + g.width) / 2 : g.x + g.width / 2); }
@@ -1050,7 +1073,25 @@ function placeSelBar(V) {
   const x = Math.max(g.x + 4, Math.min(g.x + g.width - w - 4, cx - w / 2));
   selBar.style.left = x + 'px'; selBar.style.top = y + 'px';
 }
-selBar.addEventListener('pointerdown', e => e.stopPropagation());
+selBar.addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  const gp = e.target.closest('[data-sb=grip]'); if (!gp) return;
+  e.preventDefault();
+  const x0 = e.clientX - selBar.offsetLeft, y0 = e.clientY - selBar.offsetTop;
+  const mv = ev => { sbPin = { x:ev.clientX - x0, y:ev.clientY - y0 }; selBar.style.left = sbPin.x + 'px'; selBar.style.top = sbPin.y + 'px'; };
+  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); try { localStorage.setItem('okxsbpin', JSON.stringify(sbPin)); } catch {} };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+});
+selBar.addEventListener('dblclick', e => { if (e.target.closest('[data-sb=grip]')) { sbPin = null; try { localStorage.removeItem('okxsbpin'); } catch {} selBarKey = ''; changed(); } });
+function sbPop(kind, btn) {                              // 굵기·모양 고르는 작은 목록
+  const pop = selBar.querySelector('.sbpop'), d = drawings[sel]; if (!pop || !d) return;
+  if (!pop.hidden && pop.dataset.k === kind) { pop.hidden = true; return; }
+  pop.dataset.k = kind;
+  pop.innerHTML = kind === 'w'
+    ? SB_W.map(w => `<button type="button" data-pw="${w}" aria-pressed="${(d.w || 1) === w}">${lineIcon(w, '')}<span>${w}px</span></button>`).join('')
+    : SB_LS.map(([k, t]) => `<button type="button" data-pls="${k}" aria-pressed="${(d.ls || '') === k}">${lineIcon(1.6, k)}<span>${t}</span></button>`).join('');
+  pop.hidden = false; pop.style.left = btn.offsetLeft + 'px';
+}
 selBar.addEventListener('click', e => {
   const k = e.target.closest('[data-sb]'); if (!k || sel < 0) return;
   const i = sel;
@@ -1059,7 +1100,15 @@ selBar.addEventListener('click', e => {
   else if (k.dataset.sb === 'del') deleteSel();
   else if (k.dataset.sb === 'share') toggleShare();
   else if (k.dataset.sb === 'close') { sel = -1; changed(); }
+  else if (k.dataset.sb === 'w' || k.dataset.sb === 'ls') sbPop(k.dataset.sb, k);
 });
+selBar.addEventListener('click', e => {
+  const p = e.target.closest('[data-pw],[data-pls]'), d = drawings[sel]; if (!p || !d) return;
+  if (p.dataset.pw) { const w = +p.dataset.pw; if (w === 1) delete d.w; else d.w = w; lastStyle.w = d.w; }
+  else { if (p.dataset.pls) d.ls = p.dataset.pls; else delete d.ls; lastStyle.ls = d.ls; }
+  selBar.querySelector('.sbpop').hidden = true; saveDrawings(); changed();
+});
+const lastStyle = {};
 selBar.addEventListener('input', e => {
   if (e.target.dataset.sb !== 'color') return;
   $('dColor').value = e.target.value; $('dColor').dispatchEvent(new Event('input'));

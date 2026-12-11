@@ -267,3 +267,24 @@ body{height:100vh;height:100dvh;padding:0 env(safe-area-inset-right) env(safe-ar
 body:not(.touch) #selbar button,body:not(.touch) #selbar .sbc{min-width:32px;height:32px;font-size:13px;padding:0 6px}
 body:not(.touch) #selbar svg{width:17px;height:17px}
 body:not(.touch) #selbar button:hover{background:#1f2630;border-color:var(--line)}
+/* 그림을 골랐을 때 뜨는 작은 도구 막대 (트레이딩뷰처럼 아이콘만) */
+#selbar{gap:2px;padding:3px;border-radius:8px;background:#1a2029}
+#selbar .grip{width:18px;height:32px;display:grid;place-items:center;color:var(--mute);cursor:grab;touch-action:none}
+#selbar .grip svg{width:16px;height:16px}
+#selbar .sep{width:1px;height:22px;background:var(--line);margin:0 3px}
+#selbar .sbc{position:relative;flex-direction:column;gap:1px;cursor:pointer;padding:0 6px}
+#selbar .sbc svg{width:17px;height:17px}
+#selbar .sbc .cbar{display:block;width:18px;height:3px;border-radius:2px}
+#selbar .sbc input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#selbar [data-sb=w]{gap:3px}#selbar [data-sb=w] span{font:12px "IBM Plex Mono",monospace;color:var(--mute)}
+#selbar [data-sb=w] svg,#selbar [data-sb=ls] svg{width:20px}
+#selbar .sbpop{position:absolute;top:calc(100% + 4px);display:flex;flex-direction:column;min-width:110px;padding:4px;background:#1a2029;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+#selbar .sbpop[hidden]{display:none}
+#selbar .sbpop button{justify-content:flex-start;gap:10px;width:100%;height:32px;padding:0 8px}
+#selbar .sbpop button[aria-pressed=true]{background:#252d38;color:var(--accent)}
+#selbar .sbpop span{font-size:13px}
+#selbar button:hover,#selbar .sbc:hover{background:#252d38}
+body.touch #selbar .grip{width:22px;height:40px}
+body.touch #selbar button,body.touch #selbar .sbc{min-width:36px;padding:0 4px}
+body.touch #selbar [data-sb=w] span{display:none}
+body.touch #selbar .sep{margin:0 1px}
