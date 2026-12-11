@@ -292,3 +292,12 @@ body.touch #selbar .sep{margin:0 1px}
 .tfbar .tfset{color:var(--mute);font-size:15px;padding:5px 9px;margin-left:2px}
 .tfpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px 10px}
 .tfpick label{display:flex;align-items:center;gap:8px;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+/* 지표 기준 시간봉 (시간봉 막대 오른쪽) */
+.tfbar .itf{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line);color:var(--mute);font-size:12px;white-space:nowrap;flex:0 0 auto}
+.tfbar .itf select{padding:3px 6px;font-size:13px;border-radius:6px}
+.tfbar.itfOn .itf select{border-color:var(--accent);color:var(--accent)}
+@media(max-width:600px){.tfbar .itf span{display:none}.tfbar .itf select{font-size:16px;padding:2px 4px}}
+.tfbar .itf{position:sticky;right:0;margin-left:auto;background:var(--panel);padding-right:2px}
+@media(max-width:600px){.tfbar .itf{right:-6px;padding-right:6px}}
+.tfbar .itf{right:-10px;padding-right:10px}
+@media(max-width:600px){.tfbar .itf{right:-6px;padding-right:6px}}

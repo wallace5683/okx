@@ -37,7 +37,7 @@ const IND_DEF = {
  
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
-const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, bars:3000, rulerAhead:80, ind:IND_DEF,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:3000, rulerAhead:80, ind:IND_DEF,
   show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
 let S;
@@ -51,8 +51,8 @@ const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
 const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
-const GROUPS = () => { const d = I(); return [
-  ['dc', `DC ${d.p.join('·')}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}`, d.bbCol], ['sma', `SMA ${d.smaLen}`, d.smaCol]]; };
+const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
+  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol]]; };
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
@@ -81,7 +81,7 @@ function cloudSaveSettings() {
   clearTimeout(setTimer);
   const uid0 = user.id;
   setTimer = setTimeout(async () => {
-    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
+    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, itf:S.itf || '', bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
     const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
@@ -116,7 +116,10 @@ if (!TFS.some(x => x[0] === S.tf)) S.tf = '15m';
 const tfShown = () => { const l = Array.isArray(S.tfList) && S.tfList.length ? S.tfList : TF_DEF; return TFS.filter(x => l.includes(x[0]) || x[0] === S.tf); };
 function buildTfBar() {
   $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
-    + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>';
+    + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>'
+    + `<label class="itf" title="지표(DC·BB·SMA)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 기준</span><select id="itf"><option value="">차트와 같음</option>${
+      TFS.filter(x => x[2] > tfInfo()[2]).map(([k, , , l]) => `<option value="${k}" ${k === S.itf ? 'selected' : ''}>${l} 고정</option>`).join('')}</select></label>`;
+  $('tfs').classList.toggle('itfOn', !!itfInfo());
 }
 buildTfBar();
 function openTfSet() {
@@ -141,7 +144,12 @@ function buildToggles() {
 }
 buildToggles();
  
+$('tfs').addEventListener('change', e => {
+  if (e.target.id !== 'itf') return;
+  S.itf = e.target.value; save(); buildTfBar(); buildLegend(); htf = []; htfKey = ''; render(); loadHTF(gen);
+});
 $('tfs').addEventListener('click', e => {
+  if (e.target.closest('.itf')) return;
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tfset) { openTfSet(); return; }
   S.tf = b.dataset.tf;
@@ -222,6 +230,60 @@ async function loadHistory(inst, bar, want, myGen) {
   return [...map.values()].sort((a, b) => a.t - b.t).slice(-want);
 }
  
+// ---------- 지표 기준 시간봉 고정 (예: 5분 차트에 4시간 DC·BB·SMA) ----------
+let htf = [], htfKey = '';
+function itfInfo() { const x = S && S.itf ? TFS.find(y => y[0] === S.itf) : null; return x && typeof candles !== 'undefined' && x[2] > tfInfo()[2] ? x : null; }
+async function loadHTF(my) {
+  const x = itfInfo(); if (!x || !candles.length) { htf = []; htfKey = ''; return; }
+  const d = I(), span = Math.ceil((candles[candles.length - 1].t - candles[0].t) / x[2]);
+  try {
+    const data = await loadHistory(S.inst, x[1], Math.min(3000, Math.max(...d.p, d.smaLen, d.bbLen) + span + 5), my);
+    if (!data || my !== gen || S.itf !== x[0]) return;
+    htf = data; htfKey = S.inst + '|' + x[0]; showMsg(''); render();
+  } catch (e) { if (my === gen) showMsg('지표 기준 시간봉을 불러오지 못했습니다: ' + e.message); }
+}
+// 큰 시간봉의 봉마다 고가·저가·종가 + 차트 봉마다 '그 큰 봉에서 지금까지의' 고가·저가 (미래 값을 미리 쓰지 않음)
+function mtfBase() {
+  const x = itfInfo(); if (!x || !htf.length || htfKey !== S.inst + '|' + x[0]) return null;
+  const n = candles.length, st = htf.map(b => b.t);
+  const next = t => { if (x[0] !== '1M') return t + x[2]; const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
+  while (next(st[st.length - 1]) <= candles[n - 1].t) st.push(next(st[st.length - 1]));
+  const m = st.length, H = new Array(m), L = new Array(m), C = new Array(m);
+  for (let j = 0; j < htf.length; j++) { H[j] = htf[j].h; L[j] = htf[j].l; C[j] = htf[j].c; }
+  const bi = new Int32Array(n), ph = new Array(n), pl = new Array(n), c0 = candles[0].t;
+  let j = 0, cur = -1, mh = -Infinity, ml = Infinity;
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    while (j + 1 < m && st[j + 1] <= c.t) j++;
+    if (st[j] > c.t) { bi[i] = -1; continue; }
+    if (j !== cur) { cur = j; mh = -Infinity; ml = Infinity; }
+    if (c.h > mh) mh = c.h; if (c.l < ml) ml = c.l;
+    bi[i] = j; ph[i] = mh; pl[i] = ml;
+    if (st[j] >= c0) { H[j] = mh; L[j] = ml; C[j] = c.c; }       // 차트 봉으로 다 덮이는 큰 봉은 차트 봉으로 다시 계산 (실시간 반영)
+  }
+  return { bi, ph, pl, H, L, C };
+}
+function mtfDonchian(B, p) {
+  const n = candles.length, hh = new Array(n).fill(null), ll = new Array(n).fill(null), memo = new Map();
+  for (let i = 0; i < n; i++) {
+    const j = B.bi[i]; if (j < p - 1) continue;
+    let w = memo.get(j);
+    if (!w) { let h = -Infinity, l = Infinity; for (let k = j - p + 1; k < j; k++) { if (B.H[k] > h) h = B.H[k]; if (B.L[k] < l) l = B.L[k]; } w = [h, l]; memo.set(j, w); }
+    hh[i] = Math.max(w[0], B.ph[i]); ll[i] = Math.min(w[1], B.pl[i]);
+  }
+  return [hh, ll];
+}
+function mtfBand(B, len, mult) {                 // [가운데(SMA), 위, 아래]: 큰 봉 len-1개 종가 + 지금 가격
+  const n = candles.length, mid = new Array(n).fill(null), up = new Array(n).fill(null), lo = new Array(n).fill(null), memo = new Map();
+  for (let i = 0; i < n; i++) {
+    const j = B.bi[i]; if (j < len - 1) continue;
+    let w = memo.get(j);
+    if (!w) { let a = 0, b = 0; for (let k = j - len + 1; k < j; k++) { a += B.C[k]; b += B.C[k] * B.C[k]; } w = [a, b]; memo.set(j, w); }
+    const c = candles[i].c, m = (w[0] + c) / len, sd = Math.sqrt(Math.max(0, (w[1] + c * c) / len - m * m));
+    mid[i] = m; up[i] = m + mult * sd; lo[i] = m - mult * sd;
+  }
+  return [mid, up, lo];
+}
 async function reload() {
   const my = ++gen;
   firstDraw = true;
@@ -243,6 +305,7 @@ async function reload() {
     render();
     loadDrawings();
     openWS(my);
+    htf = []; htfKey = ''; loadHTF(my);
   } catch (err) {
     if (my !== gen) return;
     setConn('off', '실패');
@@ -368,10 +431,11 @@ function render() {
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
  
-  const dc = d.p.map(donchian);                    // [[상단, 하단] × 3]
+  const MB = mtfBase();                             // 지표 기준 시간봉을 고정했으면 그 시간봉으로 계산
+  const dc = MB ? d.p.map(p => mtfDonchian(MB, p)) : d.p.map(donchian);   // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
-  const s200 = sma(d.smaLen);
-  const dcOn = !!sh.dc, bb = sh.bb ? bollinger(d.bbLen, d.bbMult) : [[], [], []];
+  const s200 = MB ? mtfBand(MB, d.smaLen, 0)[0] : sma(d.smaLen);
+  const dcOn = !!sh.dc, bb = sh.bb ? (MB ? mtfBand(MB, d.bbLen, d.bbMult) : bollinger(d.bbLen, d.bbMult)) : [[], [], []];
   const bbFill = []; if (sh.bb && d.bbFill) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
  
   // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
@@ -399,7 +463,7 @@ function render() {
     { step:false, lineStyle:{ color, width:1, type:'dashed', opacity:0.55 }, silent:true, tooltip:{ show:false } });
   const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
  
-  const pr = {
+  const pr = MB ? {} : {                          // 미래선은 차트 시간봉 기준일 때만
     h1: projection(d.p[0], true), l1: projection(d.p[0], false),
     h2: projection(d.p[1], true), l2: projection(d.p[1], false),
     h3: projection(d.p[2], true), l3: projection(d.p[2], false),
@@ -1631,6 +1695,7 @@ async function cloudLoadSettings() {
   if (v && Object.keys(v).length) {
     if (v.inst) S.inst = v.inst;
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
+    if (typeof v.itf === 'string') S.itf = TFS.some(x => x[0] === v.itf) ? v.itf : '';
     if (Array.isArray(v.tfList) && v.tfList.length) S.tfList = v.tfList.filter(k => TFS.some(x => x[0] === k));
     if (v.bars) S.bars = BAR_OPTS.includes(+v.bars) ? +v.bars : 3000;
     if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
