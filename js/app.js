@@ -30,10 +30,11 @@ const IND_DEF = {
   w:[1, 1, 2],                                  // 선 굵기
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645',
+  bbLen:20, bbMult:2, bbCol:'#B388FF',          // 볼린저밴드 (기간, 표준편차 배수, 색)
 };
  
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', bars:3000, rulerAhead:80, ind:IND_DEF,
-  show:{hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
+  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
 let S;
 try {
@@ -43,14 +44,17 @@ try {
   S.ind = Object.assign(structuredClone(IND_DEF), S.ind);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
+let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
+const GROUPS = () => { const d = I(); return [
+  ['dc', `돈치안 ${d.p.join('·')}`, d.up[1]], ['sma', `SMA ${d.smaLen}`, d.smaCol], ['bb', `볼린저 ${d.bbLen}, ${d.bbMult}`, d.bbCol]]; };
 function togglesList() {
   const d = I(), p = d.p;
   return [
     ['hh1',`HH1 (${p[0]} 상단)`,d.up[0]], ['ll1',`LL1 (${p[0]} 하단)`,d.lo[0]],
     ['hh2',`HH2 (${p[1]} 상단)`,d.up[1]], ['ll2',`LL2 (${p[1]} 하단)`,d.lo[1]],
     ['hh3',`HH3 (${p[2]} 상단)`,d.up[2]], ['ll3',`LL3 (${p[2]} 하단)`,d.lo[2]],
-    ['sma',`SMA${d.smaLen}`,d.smaCol], ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
+    ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
     ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
     ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','정보창 (마우스 올리면 값 표시)','#9aa'],
   ];
@@ -110,9 +114,12 @@ function periodInputs() {
     `<input type="number" min="2" max="1000" step="1" data-pk="${k}" value="${v}" title="${k + 1}번 채널 기간">`).join(' / ') + '</span>';
 }
 function buildToggles() {
-  $('toggles').innerHTML = togglesList().map(([k,label,col]) =>
+  $('toggles').innerHTML = '<div class="grp"><b>지표</b>' + GROUPS().map(([k, label, col]) =>
+    `<label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
+    + '</div><div class="grp sub"><b>돈치안 자세히</b>' + togglesList().map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
-    + periodInputs() + '<button type="button" id="btnInd" class="ghost">지표 설정</button>';
+    + periodInputs() + '<button type="button" id="btnInd" class="ghost">지표 설정</button></div>';
+  buildLegend();
 }
 buildToggles();
  
@@ -131,7 +138,7 @@ $('toggles').addEventListener('change', e => {
     I().p[k] = Math.min(1000, Math.max(2, v)); save(); buildToggles(); render(); return;
   }
   const k = e.target.dataset.k; if (!k) return;
-  S.show[k] = e.target.checked ? 1 : 0; save(); render();
+  S.show[k] = e.target.checked ? 1 : 0; save(); buildLegend(); render();
 });
 $('instForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -147,6 +154,25 @@ $('btnPanel').addEventListener('click', () => {
   $('btnPanel').setAttribute('aria-expanded', !p.hidden);
 });
  
+// ---------- 차트 왼쪽 위 지표 목록: 눈 버튼으로 켜고 끄기, ⚙ 로 설정 (트레이딩뷰처럼) ----------
+function EYE(on) { return `<svg viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>${on ? '' : '<path d="M4 20L20 4"/>'}</svg>`; }
+function buildLegend() {
+  const el = $('legend'); if (!el) return;
+  const open = !!S.show.lg;
+  el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
+      <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
+      <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
+    + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
+}
+$('legend').addEventListener('pointerdown', e => e.stopPropagation());
+$('legend').addEventListener('click', e => {
+  const b = e.target.closest('button'), row = e.target.closest('.lg');
+  if (b && b.dataset.fold) { S.show.lg = S.show.lg ? 0 : 1; save(); buildLegend(); return; }
+  if (b && b.dataset.set) { openInd(); return; }
+  const k = (b && b.dataset.eye) || (row && row.dataset.g); if (!k) return;
+  S.show[k] = S.show[k] ? 0 : 1; save(); buildToggles(); render();
+});
+
 // ---------- OKX REST: 과거 캔들 ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getJSON(url) {
@@ -278,6 +304,15 @@ function sma(len) {
   }
   return out;
 }
+// 볼린저밴드: 가운데 = SMA, 위·아래 = SMA ± 배수 × 표준편차 (트레이딩뷰 ta.stdev와 같은 방식)
+function bollinger(len, mult) {
+  const n = candles.length, mid = sma(len), up = new Array(n).fill(null), lo = new Array(n).fill(null);
+  for (let i = len - 1; i < n; i++) {
+    let v = 0; for (let j = i - len + 1; j <= i; j++) { const x = candles[j].c - mid[i]; v += x * x; }
+    const sd = Math.sqrt(v / len); up[i] = mid[i] + mult * sd; lo[i] = mid[i] - mult * sd;
+  }
+  return [mid, up, lo];
+}
 // 미래 k봉 뒤 투영값: 창 안에 남는 현재 봉들의 최고/최저 (k = 0 ~ p-1)
 function projection(p, isHigh) {
   const n = candles.length; if (n < p) return null;
@@ -317,6 +352,8 @@ function render() {
   const dc = d.p.map(donchian);                    // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
   const s200 = sma(d.smaLen);
+  const dcOn = !!sh.dc, bb = sh.bb ? bollinger(d.bbLen, d.bbMult) : [[], [], []];
+  const bbFill = []; if (sh.bb) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
  
   // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
   const [bh, bl] = dc[d.bg] || dc[1];
@@ -359,7 +396,7 @@ function render() {
           backgroundColor: dir === 'up' ? C.up : C.down, padding:[2,4], fontFamily:'IBM Plex Mono' },
         data:[{ yAxis:last.c }] } },
     { name:'48배경', type:'custom', z:1, silent:true, animation:false, tooltip:{ show:false },
-      data: sh.bg ? bg : [], encode:{ x:0, y:[1,2] },
+      data: sh.bg && dcOn ? bg : [], encode:{ x:0, y:[1,2] },
       renderItem(params, api) {
         const a = api.coord([api.value(0), api.value(1)]), b = api.coord([api.value(0), api.value(2)]);
         const w = api.size([1, 0])[0], st = api.value(3);
@@ -368,16 +405,26 @@ function render() {
           { x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width, height:params.coordSys.height });
         return rect && { type:'rect', shape:rect, style:{ fill: st === 1 ? C.bgUp : st === 2 ? C.bgDn : C.bgNo } };
       } },
+    { name:'BB배경', type:'custom', z:2, silent:true, animation:false, tooltip:{ show:false }, data:bbFill, encode:{ x:[0], y:[1, 2] },
+      renderItem(params, api) {
+        const a = api.coord([api.value(0), api.value(1)]), b = api.coord([api.value(0), api.value(2)]);
+        const c = api.coord([api.value(0) + 1, api.value(3)]), e = api.coord([api.value(0) + 1, api.value(4)]);
+        return { type:'polygon', shape:{ points:[a, c, e, b] }, style:{ fill:d.bbCol, opacity:0.08 },
+          clipPath:{ type:'rect', shape:{ x:params.coordSys.x, y:params.coordSys.y, width:params.coordSys.width, height:params.coordSys.height } } };
+      } },
+    line('BB중간', bb[0], d.bbCol, 1, sh.bb, { step:false, lineStyle:{ color:d.bbCol, width:1, type:'dashed', opacity:0.8 } }),
+    line('BB상단', bb[1], d.bbCol, 1, sh.bb, { step:false }),
+    line('BB하단', bb[2], d.bbCol, 1, sh.bb, { step:false }),
     line('SMA', s200, d.smaCol, 2, sh.sma, { step:false }),
-    line('HH1', hh1, d.up[0], d.w[0], sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], sh.ll1),
-    line('HH2', hh2, d.up[1], d.w[1], sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], sh.ll2),
-    line('HH3', hh3, d.up[2], d.w[2], sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], sh.ll3),
-    fut('미래HH3', pr.h3, d.up[2], sh.f3), fut('미래LL3', pr.l3, d.lo[2], sh.f3),
-    fut('미래HH2', pr.h2, d.up[1], sh.f2), fut('미래LL2', pr.l2, d.lo[1], sh.f2),
-    fut('미래HH1', pr.h1, d.up[0], sh.f1), fut('미래LL1', pr.l1, d.lo[0], sh.f1),
-    fut('미래중간3', mid(pr.h3, pr.l3), d.up[2], sh.f3 && sh.mid),
-    fut('미래중간2', mid(pr.h2, pr.l2), d.up[1], sh.f2 && sh.mid),
-    fut('미래중간1', mid(pr.h1, pr.l1), d.up[0], sh.f1 && sh.mid),
+    line('HH1', hh1, d.up[0], d.w[0], dcOn && sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], dcOn && sh.ll1),
+    line('HH2', hh2, d.up[1], d.w[1], dcOn && sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], dcOn && sh.ll2),
+    line('HH3', hh3, d.up[2], d.w[2], dcOn && sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], dcOn && sh.ll3),
+    fut('미래HH3', pr.h3, d.up[2], dcOn && sh.f3), fut('미래LL3', pr.l3, d.lo[2], dcOn && sh.f3),
+    fut('미래HH2', pr.h2, d.up[1], dcOn && sh.f2), fut('미래LL2', pr.l2, d.lo[1], dcOn && sh.f2),
+    fut('미래HH1', pr.h1, d.up[0], dcOn && sh.f1), fut('미래LL1', pr.l1, d.lo[0], dcOn && sh.f1),
+    fut('미래중간3', mid(pr.h3, pr.l3), d.up[2], dcOn && sh.f3 && sh.mid),
+    fut('미래중간2', mid(pr.h2, pr.l2), d.up[1], dcOn && sh.f2 && sh.mid),
+    fut('미래중간1', mid(pr.h1, pr.l1), d.up[0], dcOn && sh.f1 && sh.mid),
     rulerSeries(n, last.c, sh.ruler),
   ];
  
@@ -393,10 +440,8 @@ function render() {
       axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:axisFmt, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => axisFmt(p.value) } } },
-    // 폰에서 화면을 눌러도 십자선이 안 나오게 (정보창을 켜면 나옴)
-    tooltip:{ trigger:'axis', showContent:!!sh.info, axisPointer:{ type:touchUI && !sh.info ? 'none' : 'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
-      borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip,
-      position:(pt, _p, _d, _r, size) => [pt[0] > size.viewSize[0] / 2 ? 12 : size.viewSize[0] - size.contentSize[0] - 90, 12] },
+    // 폰에서 화면을 눌러도 십자선이 안 나오게 (정보창을 켜거나 길게 누르면 나옴)
+    tooltip:tipOpt(),
     series,
   };
   if (firstDraw) {
@@ -412,7 +457,7 @@ function render() {
   } else {
     chart.setOption(opt, { replaceMerge:['series'] });
   }
-  render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200 };
+  render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200, bb, dcOn };
   try { const z = (chart.getOption().dataZoom || [])[0]; if (z && z.startValue != null) zWin = [z.startValue, z.endValue]; } catch {}
 }
  
@@ -626,6 +671,50 @@ $('btnScale').addEventListener('click', e => { if (!scaleMenu.hidden) { closeSca
   el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel);
 }
 
+// ---------- 길게 누르면 십자선 + 가격 정보 (폰: 손가락으로 꾹, PC: 마우스를 오래 누르기) ----------
+// 누른 채 움직이면 십자선이 따라가고 차트는 밀리지 않음. PC는 떼면 사라지고, 폰은 다음에 화면을 톡 누를 때까지 남음.
+{
+  const el = $('chart'), HOLD = 450;
+  let t = 0, st = null, n = 0;
+  const loc = e => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  const inPlot = (x, y) => { const g = gridRect(); return g && x >= g.x && x <= g.x + g.width && y >= g.y && y <= g.y + g.height; };
+  const show = (x, y) => chart.dispatchAction({ type:'showTip', x, y });
+  const setInsp = on => { insp = on; document.body.classList.toggle('insp', on); chart.setOption({ tooltip:tipOpt() }); if (!on) chart.dispatchAction({ type:'hideTip' }); };
+  const stop = () => { clearTimeout(t); st = null; if (insp) setInsp(false); };
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch') n++;
+    if (insp && e.pointerType !== 'mouse') { stop(); return; }           // 폰: 십자선이 떠 있을 때 톡 → 닫기
+    clearTimeout(t); st = null;
+    if (e.button !== 0 || n > 1 || tool !== 'cursor' || pickMode) return;
+    const [x, y] = loc(e); if (!inPlot(x, y)) return;
+    st = { x, y, id:e.pointerId, type:e.pointerType };
+    t = setTimeout(() => {
+      if (!st) return;
+      setInsp(true); show(st.x, st.y); st.on = true;
+      const sx = st.x, sy = st.y; setTimeout(() => { if (insp && st && st.on && st.x === sx) show((st.lx ?? sx) + 0.5, st.ly ?? sy); }, 40);   // 처음 한 번은 정보창이 늦게 뜨는 경우가 있어 다시
+      if (st.type !== 'mouse' && navigator.vibrate) try { navigator.vibrate(12); } catch {}
+    }, HOLD);
+  }, true);
+  el.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return;
+    const [x, y] = loc(e);
+    if (!st.on) { if (Math.hypot(x - st.x, y - st.y) > 8) { clearTimeout(t); st = null; } return; }
+    e.stopPropagation(); e.preventDefault(); st.lx = x; st.ly = y; show(x, y);                 // 차트·가격이 같이 밀리지 않게
+  }, true);
+  const up = e => {
+    if (e.pointerType === 'touch') n = Math.max(0, n - 1);
+    if (!st || e.pointerId !== st.id) return;
+    clearTimeout(t);
+    if (st.on && st.type === 'mouse') { stop(); return; }
+    if (st.on) { const [x, y] = loc(e); setTimeout(() => insp && show(x, y), 60); }   // 폰: 손을 떼도 남겨 두기
+    st = null;
+  };
+  window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', e => { if (e.pointerType === 'touch') n = 0; if (st && !st.on) { clearTimeout(t); st = null; } }, true);
+  el.addEventListener('pointerout', e => { if (insp && e.pointerType !== 'mouse') e.stopPropagation(); }, true);
+  el.addEventListener('contextmenu', e => { if (st || insp) e.preventDefault(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && insp) stop(); });
+}
+
 // ---------- 확대·축소 버튼 (오른쪽 끝을 고정하고 보이는 봉 수를 줄이고 늘림, 트레이딩뷰처럼) ----------
 function zoomBy(f) {
   const dz = (chart.getOption().dataZoom || [])[0]; if (!dz) return;
@@ -668,6 +757,24 @@ function openRuler() {
   });
 }
  
+// 정보창(가격 정보) 위치: 손가락·마우스 반대쪽 위. 왼쪽이면 지표 목록 아래로
+function tipOpt() {
+  const sh = S.show, on = !!(sh.info || insp);
+  return { trigger:'axis', showContent:on, axisPointer:{ type:touchUI && !on ? 'none' : 'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
+    borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip, transitionDuration:0,
+    position:(pt, _p, _d, _r, size) => {
+      const W = size.viewSize[0], H = size.viewSize[1], cw = size.contentSize[0], ch = size.contentSize[1], lg = $('legend');
+      if (W < cw * 2 + 40) {                     // 폰처럼 좁은 화면: 손가락과 위아래 반대쪽에 (가리지 않게)
+        const g = gridRect() || { y:8, height:H - 16 }, x = Math.max(4, Math.min(W - cw - 70, pt[0] < W / 2 ? W - cw - 70 : 60));
+        return [x, pt[1] > g.y + g.height / 2 ? g.y + 4 : Math.max(g.y + 4, g.y + g.height - ch - 4)];
+      }
+      if (pt[0] > W / 2) {
+        const x = (lg ? lg.offsetLeft : 12), y = lg ? lg.offsetTop + lg.offsetHeight + 6 : 12;
+        return pt[0] > W / 2 ? [x, y] : [W - cw - 76, y];
+      }
+      return [W - cw - 76, 12];
+    } };
+}
 function tooltip(ps) {
   if (!ps || !ps.length) return '';
   const i = ps[0].dataIndex, c = candles[i], k = render.cache, d = I(), p = d.p;
@@ -678,9 +785,10 @@ function tooltip(ps) {
     + row('시가', c.o) + row('고가', c.h) + row('저가', c.l) + row('종가', c.c)
     + `<div style="text-align:right;color:${chg>=0?C.up:C.down}">${chg>=0?'+':''}${chg.toFixed(2)}%</div>`
     + '<hr style="border:0;border-top:1px solid #2a323d;margin:4px 0">'
-    + row('HH3 ' + p[2], k.hh3[i], d.up[2]) + row('HH2 ' + p[1], k.hh2[i], d.up[1]) + row('HH1 ' + p[0], k.hh1[i], d.up[0])
-    + row('SMA' + d.smaLen, k.s200[i], d.smaCol)
-    + row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2]) + '</div>';
+    + (!k.dcOn ? '' : row('HH3 ' + p[2], k.hh3[i], d.up[2]) + row('HH2 ' + p[1], k.hh2[i], d.up[1]) + row('HH1 ' + p[0], k.hh1[i], d.up[0]))
+    + (S.show.sma ? row('SMA' + d.smaLen, k.s200[i], d.smaCol) : '')
+    + (S.show.bb ? row('BB 상단', k.bb[1][i], d.bbCol) + row('BB 중간', k.bb[0][i], d.bbCol) + row('BB 하단', k.bb[2][i], d.bbCol) : '')
+    + (!k.dcOn ? '' : row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2])) + '</div>';
 }
  
 // ---------- 그리기 도구 (추세선, 수평선, 피보나치) ----------
@@ -1109,6 +1217,9 @@ function indForm(d) {
     <div class="frow"><label>배경색 기준 채널 <select id="iBg">${[0, 1, 2].map(k => `<option value="${k}" ${k === d.bg ? 'selected' : ''}>${k + 1}번 (${d.p[k]})</option>`).join('')}</select></label></div>
     <div class="frow"><label>SMA 기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
     <label>SMA 색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label></div>
+    <div class="frow"><label>볼린저 기간 <input type="number" min="2" max="1000" id="iBb" value="${d.bbLen}"></label>
+    <label>배수 <input type="number" min="0.1" max="10" step="0.1" id="iBbM" value="${d.bbMult}"></label>
+    <label>색 <input type="color" id="iBbC" value="${esc(d.bbCol)}"></label></div>
     <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
 }
 function openInd() {
@@ -1122,13 +1233,16 @@ function openInd() {
     d.bg = +$('iBg').value;
     d.smaLen = Math.min(1000, Math.max(1, Math.round(num($('iSma').value, d.smaLen))));
     d.smaCol = $('iSmaC').value;
-    render();
+    d.bbLen = Math.min(1000, Math.max(2, Math.round(num($('iBb').value, d.bbLen))));
+    d.bbMult = Math.min(10, Math.max(0.1, num($('iBbM').value, d.bbMult)));
+    d.bbCol = $('iBbC').value;
+    buildLegend(); render();
   };
   dlgOpen('지표 설정', indForm(S.ind), {
     live: read,
     ok: () => { read(); save(); buildToggles(); before.done = 1; },
-    cancel: () => { if (!before.done) { S.ind = before; render(); } },
-    reset: () => { S.ind = structuredClone(IND_DEF); $('dlgBody').innerHTML = indForm(S.ind); render(); },
+    cancel: () => { if (!before.done) { S.ind = before; buildLegend(); render(); } },
+    reset: () => { S.ind = structuredClone(IND_DEF); $('dlgBody').innerHTML = indForm(S.ind); buildLegend(); render(); },
   });
 }
 $('toggles').addEventListener('click', e => { if (e.target.id === 'btnInd') openInd(); });

@@ -213,3 +213,46 @@ body.touch #scaleMenu button{padding:11px 14px}
 .zoomBtns button[aria-pressed=false]{color:var(--mute);opacity:.6}
 .zoomBtns button[aria-pressed=true]{color:var(--accent)}
 #zRuler,#zLatest{font-size:16px}
+/* 차트 왼쪽 위 지표 목록 (눈 버튼으로 켜고 끄기, ⚙ 설정) */
+#legend{position:absolute;left:58px;top:12px;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:2px;pointer-events:none;max-width:calc(100% - 330px)}
+#legend > *{pointer-events:auto}
+#legend .lg{display:flex;align-items:center;gap:6px;padding:2px 4px 2px 8px;border-radius:6px;background:rgba(14,17,22,.72);border:1px solid transparent;font-size:12px;color:var(--ink);cursor:pointer;user-select:none;-webkit-user-select:none;white-space:nowrap}
+#legend .lg:hover{border-color:var(--line)}
+#legend .lg.off .nm,#legend .lg.off .sw{opacity:.4}
+#legend .sw{width:12px;height:3px;border-radius:2px;flex:0 0 auto}
+#legend .nm{font-family:"IBM Plex Mono",monospace}
+#legend button{width:26px;height:24px;display:grid;place-items:center;padding:0;background:none;border:1px solid transparent;border-radius:5px;color:var(--mute);cursor:pointer;font-size:14px}
+#legend button:hover{color:var(--accent);border-color:var(--line)}
+#legend svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+#legend .fold{width:auto;min-width:26px;height:22px;padding:0 6px;font-size:12px;background:rgba(14,17,22,.72);border-color:var(--line)}
+body.touch #legend{left:62px;top:10px}
+body.touch #legend button{width:34px;height:32px}
+body.touch #legend .lg{padding:1px 2px 1px 8px;font-size:12.5px}
+body.touch #legend .fold{height:30px;min-width:34px}
+/* 설정창: 지표 3가지 큰 스위치 */
+.toggles{flex-direction:column;align-items:stretch}
+.toggles .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.toggles .grp > b{font-weight:500;color:var(--mute);font-size:12px;min-width:64px}
+.toggles label.big{padding:6px 12px 6px 10px;font-size:14px}
+.toggles .sub label{font-size:12px}
+/* 길게 눌렀을 때 폰이 글자 선택·메뉴를 띄우지 않게 */
+.chartWrap{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,label,a{-webkit-tap-highlight-color:transparent}
+/* 아이폰·갤럭시: 화면 높이(주소창), 노치·홈 막대 여백, 입력칸 확대 막기 */
+body{height:100vh;height:100dvh;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.top{padding-top:max(8px,env(safe-area-inset-top))}
+.toasts{bottom:calc(40px + env(safe-area-inset-bottom))}
+@media(max-width:600px){
+  .top{padding-top:max(6px,env(safe-area-inset-top))}
+  #inst,.panel select,.pin input,#dlgBody input,#dlgBody select,#dlgBody textarea{font-size:16px}
+  .panel{max-height:55vh;overflow-y:auto;padding:8px 10px}
+  .dlgb{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  body #legend,body.touch #legend{max-width:calc(100% - 70px);top:54px;left:60px}
+  body.touch #legend button{width:30px;height:28px}
+  #legend .lg{font-size:11.5px;gap:3px}
+  #legend svg{width:15px;height:15px}
+  .toasts{right:8px;left:8px;max-width:none}
+  .toggles .grp > b{min-width:0;width:100%}
+}
+/* 길게 눌러 정보창을 보는 동안 지표 목록은 잠깐 숨김 (폰) */
+@media(max-width:600px){body.insp #legend{visibility:hidden}}
