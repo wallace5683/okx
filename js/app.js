@@ -10,11 +10,13 @@ const RULER_W = 10;                              // 눈금자 폭 10봉 (현재 
 const rulerAhead = () => S.rulerAhead >= 5 && S.rulerAhead <= 500 ? Math.round(S.rulerAhead) : 80;
  
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
+// OKX가 주는 시간봉 전부. 위쪽 막대에 보일 것은 막대 끝 ⚙에서 고름 (S.tfList)
 const TFS = [
-  ['1m','1m',60e3,'1분'], ['5m','5m',300e3,'5분'], ['15m','15m',900e3,'15분'], ['30m','30m',1800e3,'30분'],
-  ['1H','1H',3600e3,'1시간'], ['2H','2H',7200e3,'2시간'], ['4H','4H',14400e3,'4시간'],
-  ['1D','1Dutc',864e5,'일'], ['1W','1Wutc',6048e5,'주'],
+  ['1m','1m',60e3,'1분'], ['3m','3m',180e3,'3분'], ['5m','5m',300e3,'5분'], ['15m','15m',900e3,'15분'], ['30m','30m',1800e3,'30분'],
+  ['1H','1H',3600e3,'1시간'], ['2H','2H',7200e3,'2시간'], ['4H','4H',14400e3,'4시간'], ['6H','6Hutc',21600e3,'6시간'], ['12H','12Hutc',43200e3,'12시간'],
+  ['1D','1Dutc',864e5,'일'], ['2D','2Dutc',1728e5,'2일'], ['3D','3Dutc',2592e5,'3일'], ['1W','1Wutc',6048e5,'주'], ['1M','1Mutc',2592e6,'월'],
 ];
+const TF_DEF = ['1m', '5m', '15m', '30m', '1H', '2H', '4H', '1D', '1W'];
  
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
 const C = {
@@ -35,7 +37,7 @@ const IND_DEF = {
  
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
-const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', bars:3000, rulerAhead:80, ind:IND_DEF,
+const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, bars:3000, rulerAhead:80, ind:IND_DEF,
   show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
 let S;
@@ -79,7 +81,7 @@ function cloudSaveSettings() {
   clearTimeout(setTimer);
   const uid0 = user.id;
   setTimer = setTimeout(async () => {
-    const data = { inst:S.inst, tf:S.tf, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
+    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, bars:S.bars, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
     const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
@@ -111,7 +113,24 @@ function setConn(state, text) {
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 if (!TFS.some(x => x[0] === S.tf)) S.tf = '15m';
-$('tfs').innerHTML = TFS.map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('');
+const tfShown = () => { const l = Array.isArray(S.tfList) && S.tfList.length ? S.tfList : TF_DEF; return TFS.filter(x => l.includes(x[0]) || x[0] === S.tf); };
+function buildTfBar() {
+  $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
+    + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>';
+}
+buildTfBar();
+function openTfSet() {
+  const cur = new Set(tfShown().map(x => x[0]));
+  const form = on => `<p class="hint" style="margin-top:0">위쪽 막대에 보일 시간봉을 고르세요.</p><div class="tfpick">${TFS.map(([k, , , l]) =>
+    `<label class="ck"><input type="checkbox" data-tfk="${k}" ${on.has(k) ? 'checked' : ''}> ${l}</label>`).join('')}</div>`;
+  dlgOpen('시간봉 고르기', form(cur), {
+    reset: () => { $('dlgBody').innerHTML = form(new Set(TF_DEF)); },
+    ok: () => {
+      const l = [...$('dlgBody').querySelectorAll('[data-tfk]')].filter(c => c.checked).map(c => c.dataset.tfk);
+      S.tfList = l.length ? l : TF_DEF.slice(); save(); buildTfBar();
+    },
+  });
+}
 function buildToggles() {
   $('toggles').innerHTML = '<div class="grp"><b>지표</b>' + GROUPS().map(([k, label, col]) =>
     `<span class="gi"><label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label><button type="button" class="iset" data-iset="${k}" title="${IND_NAME[k]}">⚙</button></span>`).join('')
@@ -124,10 +143,11 @@ buildToggles();
  
 $('tfs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tfset) { openTfSet(); return; }
   S.tf = b.dataset.tf;
   const v = $('inst').value.trim().toUpperCase(); if (v) S.inst = v;   // 입력칸의 종목도 함께 적용
   save();
-  for (const x of $('tfs').children) x.setAttribute('aria-pressed', x === b);
+  buildTfBar();
   reload();
 });
 $('toggles').addEventListener('change', e => {
@@ -1602,7 +1622,7 @@ function updateWho() {
 }
 function applyUiFromS() {
   $('inst').value = S.inst; $('bars').value = String(S.bars);
-  for (const x of $('tfs').children) x.setAttribute('aria-pressed', x.dataset.tf === S.tf);
+  buildTfBar();
 }
 async function cloudLoadSettings() {
   const { data, error } = await sbc.from('user_settings').select('data').eq('user_id', user.id).maybeSingle();
@@ -1611,6 +1631,7 @@ async function cloudLoadSettings() {
   if (v && Object.keys(v).length) {
     if (v.inst) S.inst = v.inst;
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
+    if (Array.isArray(v.tfList) && v.tfList.length) S.tfList = v.tfList.filter(k => TFS.some(x => x[0] === k));
     if (v.bars) S.bars = BAR_OPTS.includes(+v.bars) ? +v.bars : 3000;
     if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
     if (v.scale) S.scale = v.scale;

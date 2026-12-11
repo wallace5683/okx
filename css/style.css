@@ -288,3 +288,7 @@ body.touch #selbar .grip{width:22px;height:40px}
 body.touch #selbar button,body.touch #selbar .sbc{min-width:36px;padding:0 4px}
 body.touch #selbar [data-sb=w] span{display:none}
 body.touch #selbar .sep{margin:0 1px}
+/* 시간봉 막대 끝 ⚙ (보일 시간봉 고르기) */
+.tfbar .tfset{color:var(--mute);font-size:15px;padding:5px 9px;margin-left:2px}
+.tfpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px 10px}
+.tfpick label{display:flex;align-items:center;gap:8px;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
