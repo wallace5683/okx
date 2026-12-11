@@ -30,9 +30,11 @@ const IND_DEF = {
   w:[1, 1, 2],                                  // 선 굵기
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645',
-  smaW:2, bbLen:20, bbMult:2, bbCol:'#B388FF', bbW:1, bbFill:1,          // 볼린저밴드 (기간, 표준편차 배수, 색)
+  smaW:2, bbLen:40, bbMult:2, bbV:2, bbCol:'#B388FF', bbW:1, bbFill:1,          // 볼린저밴드 (기간, 표준편차 배수, 색)
 };
  
+// 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
+function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', bars:3000, rulerAhead:80, ind:IND_DEF,
   show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
 const BAR_OPTS = [1000, 3000, 5000];          // 불러올 봉 선택지 (기본 3000)
@@ -41,7 +43,7 @@ try {
   S = Object.assign({}, structuredClone(DEF), JSON.parse(localStorage.getItem('okxdc') || '{}'));
   S.show = Object.assign({}, DEF.show, S.show);
   if (!BAR_OPTS.includes(+S.bars)) S.bars = 3000;
-  S.ind = Object.assign(structuredClone(IND_DEF), S.ind);
+  S.ind = bbMig(Object.assign(structuredClone(IND_DEF), S.ind), S.ind);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
@@ -1561,7 +1563,7 @@ async function cloudLoadSettings() {
     if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
     if (v.scale) S.scale = v.scale;
     if (v.show) S.show = Object.assign({}, DEF.show, v.show);
-    if (v.ind) S.ind = Object.assign(structuredClone(IND_DEF), v.ind);
+    if (v.ind) S.ind = bbMig(Object.assign(structuredClone(IND_DEF), v.ind), v.ind);
     if (v.fibdef && Array.isArray(v.fibdef.levels)) try { localStorage.setItem('okxfibdef', JSON.stringify(v.fibdef)); } catch {}
     try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {}
   } else cloudSaveSettings();                 // 처음 로그인: 지금 설정을 계정에 올림
