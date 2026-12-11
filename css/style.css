@@ -262,3 +262,8 @@ body{height:100vh;height:100dvh;padding:0 env(safe-area-inset-right) env(safe-ar
 .toggles .gi{display:inline-flex;align-items:center;gap:2px}
 .toggles .iset{background:none;border:1px solid var(--line);border-radius:999px;width:34px;height:34px;padding:0;color:var(--mute);cursor:pointer}
 .toggles .iset:hover{color:var(--accent);border-color:var(--accent)}
+/* 툴바의 선 색은 없앰: 그림을 고르면 뜨는 작은 메뉴에서 색을 바꿈 (PC도) */
+.tools .color[hidden]{display:none}
+body:not(.touch) #selbar button,body:not(.touch) #selbar .sbc{min-width:32px;height:32px;font-size:13px;padding:0 6px}
+body:not(.touch) #selbar svg{width:17px;height:17px}
+body:not(.touch) #selbar button:hover{background:#1f2630;border-color:var(--line)}

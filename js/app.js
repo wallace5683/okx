@@ -1023,7 +1023,7 @@ function setTouchUI(on) { if (touchUI === on) return; touchUI = on; document.bod
 document.body.classList.toggle('touch', touchUI);
 function placeSelBar(V) {
   const d = sel >= 0 ? drawings[sel] : null;
-  if (!touchUI || !d || dragD || pending || tool !== 'cursor') { selBar.hidden = true; selBarKey = ''; return; }
+  if (!d || dragD || pending || tool !== 'cursor') { selBar.hidden = true; selBarKey = ''; return; }
   const key = sel + ':' + d.type;
   if (key !== selBarKey) {
     selBarKey = key;
