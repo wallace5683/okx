@@ -442,7 +442,7 @@ function render() {
       axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:axisFmt, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => axisFmt(p.value) } } },
-    // 폰에서 화면을 눌러도 십자선이 안 나오게 (정보창을 켜거나 길게 누르면 나옴)
+    // 평소에는 십자선 없음 (PC·폰 모두). 길게 누르거나 정보창을 켜면 나옴
     tooltip:tipOpt(),
     series,
   };
@@ -762,7 +762,7 @@ function openRuler() {
 // 정보창(가격 정보) 위치: 손가락·마우스 반대쪽 위. 왼쪽이면 지표 목록 아래로
 function tipOpt() {
   const sh = S.show, on = !!(sh.info || insp);
-  return { trigger:'axis', showContent:on, axisPointer:{ type:touchUI && !on ? 'none' : 'cross' }, backgroundColor:'rgba(21,26,33,0.94)',
+  return { trigger:'axis', showContent:on, axisPointer:{ type:on ? 'cross' : 'none', lineStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' }, crossStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' } }, backgroundColor:'rgba(21,26,33,0.94)',
     borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip, transitionDuration:0,
     position:(pt, _p, _d, _r, size) => {
       const W = size.viewSize[0], H = size.viewSize[1], cw = size.contentSize[0], ch = size.contentSize[1], lg = $('legend');
