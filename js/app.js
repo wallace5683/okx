@@ -38,7 +38,7 @@ const IND_DEF = {
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:2000, barsV:2, rulerAhead:80, ind:IND_DEF,
-  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0} };
+  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0,xpc:1,xmb:0} };
 const BAR_OPTS = [1000, 2000, 3000, 5000];    // 불러올 봉 선택지 (기본 2000)
 // 기본을 3000 → 2000으로 바꿈: 예전 기본값(3000)을 그대로 쓰던 저장값은 2000으로
 const barsMig = (b, raw) => raw && raw.barsV !== 2 && (+b === 3000 || !b) ? 2000 : (BAR_OPTS.includes(+b) ? +b : 2000);
@@ -65,6 +65,7 @@ function togglesList() {
     ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
     ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
     ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','정보창 (마우스 올리면 값 표시)','#9aa'],
+    ['xpc','십자선 바로 보이기 (PC, 끄면 길게 누를 때만)','#d7dde5'], ['xmb','십자선 바로 보이기 (폰, 끄면 길게 누를 때만)','#d7dde5'],
   ];
 }
 const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} cloudSaveSettings(); };
@@ -844,7 +845,7 @@ function openRuler() {
  
 // 정보창(가격 정보) 위치: 손가락·마우스 반대쪽 위. 왼쪽이면 지표 목록 아래로
 function tipOpt() {
-  const sh = S.show, on = !!sh.info, cross = on || insp || !touchUI;   // 십자선·가격: PC는 늘, 폰은 길게 누를 때. 정보창(값 목록)은 켰을 때만
+  const sh = S.show, on = !!sh.info, cross = on || insp || (touchUI ? !!sh.xmb : !!sh.xpc);   // 십자선·가격: PC는 늘, 폰은 길게 누를 때. 정보창(값 목록)은 켰을 때만
   return { trigger:'axis', showContent:on, axisPointer:{ type:cross ? 'cross' : 'none', lineStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' }, crossStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' } }, backgroundColor:'rgba(21,26,33,0.94)',
     borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip, transitionDuration:0,
     position:(pt, _p, _d, _r, size) => {
