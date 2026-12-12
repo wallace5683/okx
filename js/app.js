@@ -1070,7 +1070,7 @@ function byTag(d, V, text, other) {
   else if (d.type === 'vline') { x = V.X(d.t) + 4; y = g.y + 18; }
   else if (d.type === 'pen') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
   else { x = V.X(d.a.t); y = V.Y(d.a.p) - 8; }
-  const t = (other ? '👤 ' : '⇪ ') + text, w = t.length * 7 + 10;
+  const t = (other ? '👤 ' : text.startsWith('🔒') ? '' : '⇪ ') + text, w = t.length * 7 + 10;
   return `<g class="bytag"><rect x="${x}" y="${y - 13}" width="${w}" height="16" rx="3" fill="#0e1116" fill-opacity="0.85" stroke="${esc(d.color || '#888')}"/><text x="${x + 5}" y="${y - 1}" fill="#d7dde5">${escH(t)}</text></g>`;
 }
 const snapT = t => idxToT(Math.round(tToIdx(t)));             // 봉 위치에 맞추기 (미래 빈 곳 포함)
@@ -1088,7 +1088,7 @@ function drawRefresh() {
   const g = V.g;
   // 다른 사람이 공유한 그림 (보기 전용, 흐리게 + 이름)
   let body = others.map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
-  body += drawings.map((d, i) => shapeSVG(d, i, V, false) + (d.shared ? byTag(d, V, '공유', false) : '')).join('');
+  body += drawings.map((d, i) => shapeSVG(d, i, V, false) + (d.shared || d.lock ? byTag(d, V, d.lock ? (d.shared ? '🔒 잠금 · 공유' : '🔒 잠금') : '공유', false) : '')).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
   if (sigDraft && (dlg.open || pickMode)) {                       // 신호 창의 진입·손절·익절 가격을 차트에 미리 표시
     const R = g.x + g.width, cols = { entry: sigDraft.side === 'buy' ? '#26a69a' : sigDraft.side === 'sell' ? '#ef5350' : '#9aa4b2', sl:'#ff9800', tp:'#42a5f5' };
@@ -1112,6 +1112,8 @@ const SB_ICON = {
   alert:'<svg viewBox="0 0 24 24"><path d="M12 4c-3 0-5 2.2-5 5v4l-2 3h14l-2-3V9c0-2.8-2-5-5-5zM10 19a2 2 0 0 0 4 0"/></svg>',
   del:'<svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>',
   close:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  lock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  unlock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-1.9"/></svg>',
   share:'<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>' };
 const lineIcon = (w, ls) => `<svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-width="${w}"${DASH[ls] ? ` stroke-dasharray="${ls === 'dot' ? '1 3.2' : '4.5 3'}"` : ''}/></svg>`;
 const SB_W = [1, 2, 3, 4], SB_LS = [['', '실선'], ['dash', '파선'], ['dot', '점선']];
@@ -1134,11 +1136,13 @@ function placeSelBar(V) {
       + `<span class="sep"></span>`
       + (d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
       + (d.type === 'fib' ? b('alert', '알람') : '')
-      + b('share', '공유 켜기/끄기') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
+      + b('share', '공유 켜기/끄기') + b('lock', '잠금 (지우기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
       + '<div class="sbpop" hidden></div>';
   }
   selBar.hidden = false;
   const shb = selBar.querySelector('[data-sb=share]'); if (shb) shb.setAttribute('aria-pressed', !!d.shared);
+  const lkb = selBar.querySelector('[data-sb=lock]'); if (lkb) { lkb.setAttribute('aria-pressed', !!d.lock); lkb.innerHTML = d.lock ? SB_ICON.lock : SB_ICON.unlock; }
+  const dlb = selBar.querySelector('[data-sb=del]'); if (dlb) dlb.classList.toggle('dim', !!d.lock);
   const cb = selBar.querySelector('.cbar'); if (cb) cb.style.background = esc(d.color || drawColor);
   const wb = selBar.querySelector('[data-sb=w]'); if (wb) wb.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 6h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 18.5h16" stroke-width="3.2"/></svg>' + `<span>${d.w || 1}px</span>`;
   const lb = selBar.querySelector('[data-sb=ls]'); if (lb) lb.innerHTML = lineIcon(1.6, d.ls || '');
@@ -1186,6 +1190,7 @@ selBar.addEventListener('click', e => {
   else if (k.dataset.sb === 'alert') openAlert(i);
   else if (k.dataset.sb === 'del') deleteSel();
   else if (k.dataset.sb === 'share') toggleShare();
+  else if (k.dataset.sb === 'lock') { const d = drawings[i]; if (d.lock) delete d.lock; else d.lock = true; saveDrawings(); changed(); toast(d.lock ? '🔒 잠갔어요. 잠긴 그림은 지워지지 않아요.' : '잠금을 풀었어요.', true); }
   else if (k.dataset.sb === 'close') { sel = -1; changed(); }
   else if (k.dataset.sb === 'w' || k.dataset.sb === 'ls') sbPop(k.dataset.sb, k);
 });
@@ -1213,14 +1218,20 @@ $('dColor').addEventListener('input', e => {
   drawColor = e.target.value;
   if (sel >= 0 && drawings[sel]) { drawings[sel].color = drawColor; saveDrawings(); changed(); }
 });
-function deleteSel() { if (sel >= 0) { drawings.splice(sel, 1); sel = -1; saveDrawings(); changed(); } }
+function deleteSel() {
+  if (sel < 0) return;
+  if (drawings[sel] && drawings[sel].lock) { toast('🔒 잠긴 그림이라 지울 수 없어요. 그림을 고르고 자물쇠를 눌러 잠금을 푼 뒤 지워 주세요.', false); return; }
+  drawings.splice(sel, 1); sel = -1; saveDrawings(); changed();
+}
 $('dDel').addEventListener('click', deleteSel);
 let clearArm = 0;
 $('dClear').addEventListener('click', () => {
   const b = $('dClear');
   if (!clearArm) { b.classList.add('warn'); b.title = '한 번 더 누르면 모두 지워집니다'; clearArm = setTimeout(() => { clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기'; }, 3000); return; }
   clearTimeout(clearArm); clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기';
-  drawings = []; sel = -1; saveDrawings(); changed();
+  const kept = drawings.filter(d => d.lock);                    // 잠긴 그림은 남김
+  drawings = kept; sel = -1; saveDrawings(); changed();
+  if (kept.length) toast(`잠긴 그림 ${kept.length}개는 남겨 두었어요.`, true);
 });
  
 ov.addEventListener('pointerdown', e => {

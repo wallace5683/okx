@@ -301,3 +301,4 @@ body.touch #selbar .sep{margin:0 1px}
 @media(max-width:600px){.tfbar .itf{right:-6px;padding-right:6px}}
 .tfbar .itf{right:-10px;padding-right:10px}
 @media(max-width:600px){.tfbar .itf{right:-6px;padding-right:6px}}
+#selbar button.dim{opacity:.35}
