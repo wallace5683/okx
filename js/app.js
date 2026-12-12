@@ -525,7 +525,7 @@ function render() {
       axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:axisFmt, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
       axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => axisFmt(p.value) } } },
-    // 평소에는 십자선 없음 (PC·폰 모두). 길게 누르거나 정보창을 켜면 나옴
+    // PC는 마우스를 올리면 십자선과 가격 표시. 폰은 길게 누를 때. 값 목록(정보창)은 설정에서 켰을 때만
     tooltip:tipOpt(),
     series,
   };
@@ -844,8 +844,8 @@ function openRuler() {
  
 // 정보창(가격 정보) 위치: 손가락·마우스 반대쪽 위. 왼쪽이면 지표 목록 아래로
 function tipOpt() {
-  const sh = S.show, on = !!(sh.info || insp);
-  return { trigger:'axis', showContent:on, axisPointer:{ type:on ? 'cross' : 'none', lineStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' }, crossStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' } }, backgroundColor:'rgba(21,26,33,0.94)',
+  const sh = S.show, on = !!sh.info, cross = on || insp || !touchUI;   // 십자선·가격: PC는 늘, 폰은 길게 누를 때. 정보창(값 목록)은 켰을 때만
+  return { trigger:'axis', showContent:on, axisPointer:{ type:cross ? 'cross' : 'none', lineStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' }, crossStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' } }, backgroundColor:'rgba(21,26,33,0.94)',
     borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip, transitionDuration:0,
     position:(pt, _p, _d, _r, size) => {
       const W = size.viewSize[0], H = size.viewSize[1], cw = size.contentSize[0], ch = size.contentSize[1], lg = $('legend');
