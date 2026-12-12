@@ -1136,7 +1136,7 @@ function placeSelBar(V) {
       + `<span class="sep"></span>`
       + (d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
       + (d.type === 'fib' ? b('alert', '알람') : '')
-      + b('share', '공유 켜기/끄기') + b('lock', '잠금 (지우기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
+      + b('share', '공유 켜기/끄기') + b('lock', '잠금 (지우기·옮기기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
       + '<div class="sbpop" hidden></div>';
   }
   selBar.hidden = false;
@@ -1190,7 +1190,7 @@ selBar.addEventListener('click', e => {
   else if (k.dataset.sb === 'alert') openAlert(i);
   else if (k.dataset.sb === 'del') deleteSel();
   else if (k.dataset.sb === 'share') toggleShare();
-  else if (k.dataset.sb === 'lock') { const d = drawings[i]; if (d.lock) delete d.lock; else d.lock = true; saveDrawings(); changed(); toast(d.lock ? '🔒 잠갔어요. 잠긴 그림은 지워지지 않아요.' : '잠금을 풀었어요.', true); }
+  else if (k.dataset.sb === 'lock') { const d = drawings[i]; if (d.lock) delete d.lock; else d.lock = true; saveDrawings(); changed(); toast(d.lock ? '🔒 잠갔어요. 지우기·옮기기·가격 바꾸기가 막혀요.' : '잠금을 풀었어요.', true); }
   else if (k.dataset.sb === 'close') { sel = -1; changed(); }
   else if (k.dataset.sb === 'w' || k.dataset.sb === 'ls') sbPop(k.dataset.sb, k);
 });
@@ -1252,6 +1252,7 @@ ov.addEventListener('pointerdown', e => {
     if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else openAlert(i); return; }
     lastDown = { i, t:now };
     sel = i; $('dColor').value = d.color || drawColor;
+    if (d.lock) { e.preventDefault(); e.stopPropagation(); changed(); return; }   // 잠긴 그림: 고르기만 (옮기기 막음)
     dragD = { i, h: target.dataset.h, x, y, orig: JSON.parse(JSON.stringify(d)), V, touch };
     if (touch && target.dataset.h) guide = { x, y };
     e.preventDefault(); e.stopPropagation(); changed();
@@ -1655,10 +1656,10 @@ function openAlert(i) {
   const hl = d.type === 'hline', p0 = d.p;
   if (hl && !d.alert) A.on = false;            // 수평선: 가격만 고치려고 연 경우 알람이 저절로 켜지지 않게
   const priceRow = !hl ? '' : `<div class="sgRow"><div class="sgTop"><b>가격</b>
-      <input type="number" inputmode="decimal" step="any" id="hP" value="${fmtP(d.p)}"></div>
-    <div class="sgBtns"><button type="button" data-hs="-1" title="한 칸 내리기">▼</button><button type="button" data-hs="1" title="한 칸 올리기">▲</button>
-      <button type="button" data-hcur="1">현재가</button></div></div><h3>알람</h3>`;
-  const setP = (v, typed) => { if (v > 0) { d.p = typed ? +v.toFixed(8) : roundP(v); changed(); } };
+      <input type="number" inputmode="decimal" step="any" id="hP" value="${fmtP(d.p)}" ${d.lock ? 'disabled' : ''}></div>
+    ${d.lock ? '<p class="hint" style="margin-top:6px">🔒 잠긴 선이라 가격을 바꿀 수 없어요. 선을 고르고 자물쇠를 눌러 잠금을 풀면 바꿀 수 있어요.</p>' : `<div class="sgBtns"><button type="button" data-hs="-1" title="한 칸 내리기">▼</button><button type="button" data-hs="1" title="한 칸 올리기">▲</button>
+      <button type="button" data-hcur="1">현재가</button></div>`}</div><h3>알람</h3>`;
+  const setP = (v, typed) => { if (v > 0 && !d.lock) { d.p = typed ? +v.toFixed(8) : roundP(v); changed(); } };
   dlgOpen(hl ? (d.ray ? '수평 레이 설정' : '수평선 설정') : { trend:'추세선', fib:'피보나치' }[d.type] + ' 알람', priceRow + alertForm(d, A), {
     live: () => { if (hl && document.activeElement === $('hP')) setP(parseFloat($('hP').value), true); },
     click: e => {
@@ -1668,7 +1669,7 @@ function openAlert(i) {
     },
     cancel: () => { if (hl && d.p !== p0) { d.p = p0; changed(); } },
     ok: () => {
-      if (hl) { const v = parseFloat($('hP').value); if (v > 0) d.p = +v.toFixed(8); }
+      if (hl && !d.lock) { const v = parseFloat($('hP').value); if (v > 0) d.p = +v.toFixed(8); }
       if (hl && !d.alert && !$('aOn').checked) { saveDrawings(); changed(); return; }   // 가격만 바꿈
       d.id = d.id || newId();
       d.alert = { on:$('aOn').checked, dir:$('aDir').value, basis:$('aBasis').value, repeat:$('aRep').value,
