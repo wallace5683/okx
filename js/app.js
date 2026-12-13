@@ -1251,6 +1251,10 @@ function setTool(t) {
   changed();
 }
 $('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+// 그리기 도구 막대 접기 (이 기기에 기억, 폰은 처음엔 접힌 채로)
+function setToolsFold(on) { document.body.classList.toggle('toolsFold', on); $('tFold').title = on ? '그리기 도구 펴기' : '그리기 도구 접기'; try { localStorage.setItem('okxtfold', on ? '1' : '0'); } catch {} }
+{ let v = null; try { v = localStorage.getItem('okxtfold'); } catch {} setToolsFold(v == null ? matchMedia('(pointer:coarse)').matches : v === '1'); }
+$('tFold').addEventListener('click', () => setToolsFold(!document.body.classList.contains('toolsFold')));
 $('dColor').addEventListener('input', e => {
   drawColor = e.target.value;
   if (sel >= 0 && drawings[sel]) { drawings[sel].color = drawColor; saveDrawings(); changed(); }
