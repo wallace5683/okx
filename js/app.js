@@ -197,7 +197,7 @@ function buildLegend() {
   el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
       <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
       <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
-    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb fset" data-fset="1" title="피보 크기별 색 (L·M·S)">⚙</button><button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
+    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
       + (user ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 그림${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
     + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
 }
@@ -1589,27 +1589,56 @@ function openFib(i) {
     });
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     readFs();
+    const ucv = $('fUcv'); if (d && ucv && ucv.value !== ucv.defaultValue) { d.uc = ucv.value; ucv.defaultValue = ucv.value; const lb = ucv.closest('label'); lb.classList.add('on'); lb.querySelector('.csw').style.background = ucv.value; for (const x of $('dlgBody').querySelectorAll('[data-cuc]')) x.classList.remove('on'); $('dlgBody').querySelector('.dt.fibt').closest('div').classList.add('unic'); }
     if (d) { d.fib = F; changed(); }
   };
   const redraw = () => { $('dlgBody').innerHTML = fibForm2(F); if (d) { d.fib = F; changed(); } };
   let done = false;
-  const fsRow = () => !d ? '' : `<div class="frow fsrow"><label>크기 <select id="fFs">${FS_KEYS.map(k => `<option value="${k}" ${fibSc(d) === k ? 'selected' : ''}>${k === 'N' ? '일반' : k + ' · ' + FS_NAME[k]}</option>`).join('')}</select></label>
-      <label>번호 <select id="fFn">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${(d.fn || 1) === n ? 'selected' : ''}>${n === 1 ? '없음' : '-' + n}</option>`).join('')}</select></label>
-      <label>목표 <select id="fFd"><option value="">자동 (${fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락'})</option><option value="up" ${d.fd === 'up' ? 'selected' : ''}>▲ 상승 목표</option><option value="down" ${d.fd === 'down' ? 'selected' : ''}>▼ 하락 목표</option></select></label></div>
-    ${d.uc ? `<div class="frow"><label class="ck"><input type="checkbox" id="fUc" checked> 모든 레벨 한 색 <span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${esc(d.uc)}"></span> (끄면 아래 레벨별 색으로)</label></div>` : ''}
-    <p class="hint" style="margin:4px 0 10px">일반 = 크기 구분 없음, L 라지 = 장기 큰 파동, M 미디엄 = 지금 파동의 목표, S 스몰 = 그 안의 반등·반락. 크기별로 차트 왼쪽 위 FIB에서 보이기/숨기기.</p>`;
-  const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd, uc:d.uc } : null, ucBefore = d && d.uc;
-  const readFs = () => { if (!d || !$('fFs')) return; if ($('fUc') && !$('fUc').checked) delete d.uc; else if ($('fUc')) d.uc = ucBefore; d.fs = $('fFs').value; const n = +$('fFn').value; if (n > 1) d.fn = n; else delete d.fn; const v = $('fFd').value; if (v) d.fd = v; else delete d.fd; setLastFs(d.fs, n); fibToolMark(); };
-  const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + _fibForm(F2);
+  // 위쪽: 크기·번호·방향·색을 버튼으로 바로 고르기 (드롭다운 대신)
+  const chip = (attr, v, on, html, st = '') => `<button type="button" class="fchip${on ? ' on' : ''}" ${attr}="${v}" ${st}>${html}</button>`;
+  const fsRow = () => {
+    if (!d) return '';
+    const k = fibSc(d), n = d.fn || 1, fd = d.fd || '', auto = fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락', uc = d.uc;
+    return `<div class="fset2">
+      <div class="frow"><span class="flab">크기</span>${FS_KEYS.map(x => chip('data-cfs', x, x === k, fsShort(x), `style="--fc:${FS_COL[x]}"`)).join('')}</div>
+      <div class="frow"><span class="flab">번호</span>${[1, 2, 3, 4, 5].map(x => chip('data-cfn', x, x === n, x === 1 ? '없음' : '-' + x)).join('')}</div>
+      <div class="frow"><span class="flab">목표</span>${chip('data-cfd', '', !fd, '자동 (' + auto + ')')}${chip('data-cfd', 'up', fd === 'up', '▲ 상승')}${chip('data-cfd', 'down', fd === 'down', '▼ 하락')}</div>
+      <div class="frow"><span class="flab">색</span>${chip('data-cuc', '0', !uc && !fsUni(d), '레벨마다 다르게')}${k !== 'N' ? chip('data-cuc', 's', !uc && fsUni(d), `<i class="csw" style="background:${FS_COL[k]}"></i>${FS_NAME[k]} 색`) : ''}
+        <label class="fchip${uc ? ' on' : ''}"><i class="csw" style="background:${esc(uc || FS_COL[k])}"></i>한 색 고르기<input type="color" id="fUcv" value="${esc(uc || FS_COL[k])}"></label></div>
+      ${k !== 'N' ? `<div class="frow"><button type="button" class="fbulk" data-cbulk="1">이 색을 ${FS_NAME[k]} 피보 전부에 적용</button></div>` : ''}
+      <input type="hidden" id="fFs" value="${k}"><input type="hidden" id="fFn" value="${n}"><input type="hidden" id="fFd" value="${fd}"></div>`;
+  };
+  const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd, uc:d.uc } : null;
+  const fsShowBefore = JSON.stringify({ fsc:S.show.fsc, fsu:S.show.fsu });
+  const readFs = () => { if (!d || !$('fFs')) return; d.fs = $('fFs').value; const n = +$('fFn').value; if (n > 1) d.fn = n; else delete d.fn; const v = $('fFd').value; if (v) d.fd = v; else delete d.fd; setLastFs(d.fs, n); fibToolMark(); };
+  const chipClick = e => {
+    const c = e.target.closest('[data-cfs],[data-cfn],[data-cfd],[data-cuc],[data-cbulk]'); if (!c || !d) return false;
+    read();
+    if (c.dataset.cfs) d.fs = c.dataset.cfs;
+    else if (c.dataset.cfn) { const n = +c.dataset.cfn; if (n > 1) d.fn = n; else delete d.fn; }
+    else if (c.dataset.cfd != null && 'cfd' in c.dataset) { if (c.dataset.cfd) d.fd = c.dataset.cfd; else delete d.fd; }
+    else if (c.dataset.cuc === '0') { delete d.uc; if (fibSc(d) !== 'N' && S.show.fsu === 1) { S.show.fsu = 0; } }
+    else if (c.dataset.cuc === 's') { delete d.uc; S.show.fsu = 1; }
+    else if (c.dataset.cbulk) {                                     // 같은 크기 피보 전부 이 색 (나에게만)
+      const k = fibSc(d), col = d.uc || FS_COL[k];
+      S.show.fsc = { ...(S.show.fsc || {}), [k]:col }; S.show.fsu = 1; applyFsCol();
+      for (const x of drawings) if (x.type === 'fib' && fibSc(x) === k) delete x.uc;
+      toast(`${FS_NAME[k]} 피보를 모두 이 색으로 바꿨어요.`, true);
+    }
+    setLastFs(fibSc(d), d.fn || 1); applyFsCol(); buildLegend(); fibToolMark(); selBarKey = '';
+    redraw(); $('dlgTitle').textContent = `피보나치 설정 · ${fibName(d)}`; return true;
+  };
+  const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + `<div class="${d && fsUni(d) ? 'unic' : ''}">${_fibForm(F2)}</div>`;
   dlgOpen(d ? `피보나치 설정 · ${fibName(d)}` : '새 피보나치 기본 설정', fibForm2(F), {
     live: read,
     click: e => {
+      if (chipClick(e)) return;
       const del = e.target.closest('[data-del]');
       if (del) { read(); F.levels.splice(+del.dataset.del, 1); redraw(); }
       if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); redraw(); }
     },
-    ok: () => { read(); done = true; if (d) saveDrawings(); else setFibDef(F); },
-    cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
+    ok: () => { read(); done = true; if (d) { saveDrawings(); save(); } else setFibDef(F); },
+    cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
     saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '새 피보나치 기본값으로 저장'; }, 1500); },
   });

@@ -364,3 +364,16 @@ body.touch #otree .orow{min-height:40px}
 #legend .fsc.tagb{--fc:#9aa4b2}
 #legend .fsc.fset{opacity:1;border-color:transparent;color:var(--mute);background:none;font-size:13px}
 #legend .fsc.fset:hover{color:var(--ink)}
+/* 피보 설정: 버튼으로 고르기 */
+.fset2 .frow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.fset2 .flab{width:40px;font-size:13px;color:var(--mute)}
+.fchip{position:relative;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:16px;background:none;color:var(--ink);font-size:13px;cursor:pointer}
+.fchip.on{border-color:var(--accent);background:#16313a;color:#fff}
+.fchip[data-cfs]{border-color:var(--fc);color:var(--fc);font-weight:600}
+.fchip[data-cfs].on{background:var(--fc);color:#0e1116}
+.fchip .csw{width:14px;height:14px;border-radius:3px;display:inline-block}
+.fchip input[type=color]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
+.fbulk{height:30px;padding:0 12px;border:1px dashed var(--line);border-radius:6px;background:none;color:var(--mute);font-size:12px;cursor:pointer;margin-left:46px}
+.fbulk:hover{color:var(--ink)}
+.unic .fibt th:nth-child(3),.unic .fibt td:nth-child(3){display:none}
+body.touch .fchip{height:36px}
