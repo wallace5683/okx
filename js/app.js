@@ -69,8 +69,8 @@ function togglesList() {
     ['hh3',`HH3 (${p[2]} 상단)`,d.up[2]], ['ll3',`LL3 (${p[2]} 하단)`,d.lo[2]],
     ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
     ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
-    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','정보창 (마우스 올리면 값 표시)','#9aa'],
-    ['xpc','십자선 바로 보이기 (PC, 끄면 길게 누를 때만)','#d7dde5'], ['xmb','십자선 바로 보이기 (폰, 끄면 길게 누를 때만)','#d7dde5'],
+    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','정보창 (값 목록)','#9aa'],
+    ['xpc','십자선 항상 (PC)','#d7dde5'], ['xmb','십자선 항상 (폰)','#d7dde5'],
   ];
 }
 const save = () => { try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {} cloudSaveSettings(); };
@@ -145,7 +145,7 @@ function openTfSet() {
 function buildToggles() {
   $('toggles').innerHTML = '<div class="grp"><b>지표</b>' + GROUPS().map(([k, label, col]) =>
     `<span class="gi"><label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label><button type="button" class="iset" data-iset="${k}" title="${IND_NAME[k]}">⚙</button></span>`).join('')
-    + '</div><div class="grp sub"><b>기타</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
+    + '</div><div class="grp sub"><b>화면</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
     + '</div>';
   buildLegend();
@@ -198,7 +198,7 @@ function buildLegend() {
       <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
       <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
     + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
-      + (user ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 그림${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
+      + (user && others.length ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 그림${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
     + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
 }
 $('legend').addEventListener('pointerdown', e => e.stopPropagation());
@@ -1976,7 +1976,7 @@ async function loadOthers() {
     if (!error && inst === S.inst) {
       others = (data || []).filter(r => r.user_id !== user.id && pref(r.user_id).chart && Array.isArray(r.items))
         .flatMap(r => r.items.filter(d => d && d.type).map(d => ({ ...d, _by:r.user_id })));
-      changed();
+      buildLegend(); changed();
     }
   } catch {}
   shareTimer = setTimeout(loadOthers, 60000);
