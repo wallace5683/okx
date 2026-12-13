@@ -19,9 +19,6 @@
     <span class="chg" id="qChg"></span>
     <span class="conn" id="qConn" title="실시간 연결 상태"><i></i><b>연결 전</b></span>
   </div>
-  <button class="gear sig buy" id="btnBuy" hidden title="롱 진입 신호를 텔레그램으로 공유">롱</button>
-  <button class="gear sig sell" id="btnSell" hidden title="숏 진입 신호를 텔레그램으로 공유">숏</button>
-  <button class="gear sig close" id="btnClose" hidden title="청산 신호를 텔레그램으로 공유">청산</button>
   <button class="gear acct" id="btnLogin" hidden>로그인</button>
   <button class="gear" id="btnPanel" aria-expanded="false" aria-controls="panel">설정 ▾</button>
 </header>
@@ -57,7 +54,6 @@
   <div class="zoomBtns"><button type="button" id="zRuler" title="10% 눈금자 보이기/숨기기" aria-pressed="true">%</button><button type="button" id="zLatest" title="최근 봉으로 이동">⇥</button><button type="button" id="zIn" title="확대 (봉을 크게)">+</button><button type="button" id="zOut" title="축소 (봉을 작게)">−</button></div>
   <div id="otree" hidden></div>
   <div id="pathBar" class="pathBar" hidden>✏️ <span>패스: 점을 차례로 찍으세요</span> <button type="button" data-pdone>완료</button><button type="button" data-pcan>취소</button></div>
-  <div id="pickBar" hidden>📍 <b>진입가</b> · 차트를 눌러 가격을 고르세요 <button type="button" data-pcancel>취소</button></div>
   <div class="tools" id="tools" role="toolbar" aria-label="그리기 도구">
     <button type="button" id="tFold" title="그리기 도구 접기/펴기"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
     <button type="button" data-tool="cursor" title="선택 / 이동 (Esc)" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1 3 6.5-2.5 1-3-6.5L6 18z"/></svg></button>
