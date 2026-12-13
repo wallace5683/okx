@@ -143,9 +143,8 @@ function openTfSet() {
   });
 }
 function buildToggles() {
-  $('toggles').innerHTML = '<div class="grp"><b>지표</b>' + GROUPS().map(([k, label, col]) =>
-    `<span class="gi"><label class="big"><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label><button type="button" class="iset" data-iset="${k}" title="${IND_NAME[k]}">⚙</button></span>`).join('')
-    + '</div><div class="grp sub"><b>화면</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
+  // 지표(DC·BB·SMA) 켜기·설정은 차트 왼쪽 위 목록에서 (여기서는 화면 표시만)
+  $('toggles').innerHTML = '<div class="grp sub"><b>화면</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
     + '</div>';
   buildLegend();
