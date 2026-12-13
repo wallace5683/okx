@@ -402,3 +402,32 @@ body.touch .fsmenu .fsi{height:40px;font-size:15px}
 #fibpop .fsmenu .fsi,#selbar .sbpop .fsmenu .fsi{display:flex;align-items:center;gap:10px;justify-content:flex-start;width:100%;min-width:0;height:32px;padding:0 12px 0 10px}
 body.touch #fibpop .fsmenu .fsi,body.touch #selbar .sbpop .fsmenu .fsi{height:40px}
 #selbar [data-sb=fs] .fsl{display:inline}
+/* 지표 목록: 트레이딩뷰처럼 조용한 한 가지 모양 */
+#legend{gap:0;padding:2px 0}
+#legend .lg{gap:6px;padding:0 4px 0 6px;min-height:24px;background:transparent;border:0;border-radius:4px;font:12px system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#c9d1d9;text-shadow:0 0 3px #0e1116,0 0 6px #0e1116}
+#legend .lg:hover{background:rgba(30,36,46,.75);border:0}
+#legend .nm{font-family:inherit;font-weight:500;color:#e6ebf1}
+#legend .val{color:#8b95a3}
+#legend .sw{width:10px;height:2px;border-radius:1px}
+#legend .lg.off .nm,#legend .lg.off .val,#legend .lg.off .sw{opacity:.35}
+#legend .ic{display:inline-flex;gap:0;opacity:0;transition:opacity .12s}
+#legend .lg:hover .ic{opacity:1}
+#legend .lg.off .ic{opacity:.8}
+body.touch #legend .ic{opacity:.7}
+#legend button{width:22px;height:22px;border:0;border-radius:4px;color:#8b95a3}
+#legend button:hover{color:#e6ebf1;background:#2a313c;border:0}
+#legend svg{width:15px;height:15px;stroke-width:1.5}
+#legend .fl{display:inline-flex;align-items:center;gap:2px;margin-left:2px}
+#legend .ft{width:auto;min-width:0;height:22px;padding:0 5px;display:inline-flex;align-items:center;gap:4px;font:12px system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:#c9d1d9;opacity:.4}
+#legend .ft.on{opacity:1}
+#legend .ft .dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+#legend .vsep{width:1px;height:12px;background:#3a424e;margin:0 3px}
+#legend .fold{height:22px;min-width:22px;padding:0 4px;margin-top:2px;gap:2px;display:inline-flex;align-items:center;background:transparent;border:0;color:#8b95a3;font:12px system-ui,sans-serif}
+#legend .fold:hover{background:rgba(30,36,46,.75)}
+body.touch #legend button{width:30px;height:28px}
+body.touch #legend .ft{height:28px;padding:0 6px}
+body.touch #legend .lg{min-height:30px;font-size:12.5px}
+body.touch #legend .fold{height:28px;min-width:30px}
+@media(max-width:600px){body.touch #legend button{width:28px;height:26px}#legend .lg{font-size:12px}}
+#legend .ft,body.touch #legend .ft{width:auto;min-width:0}
+body.touch #legend .lg{background:rgba(14,17,22,.6)}

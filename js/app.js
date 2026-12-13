@@ -193,12 +193,13 @@ function EYE(on) { return `<svg viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10
 function buildLegend() {
   const el = $('legend'); if (!el) return; applyFsCol();
   const open = !!S.show.lg;
-  el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
-      <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
-      <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
-    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 라벨 보이기/숨기기">라벨</button></div>`
-      + (user && others.length ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 드로잉${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
-    + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
+  const split = l => { const k = l.indexOf(' '); return k < 0 ? [l, ''] : [l.slice(0, k), l.slice(k + 1)]; };
+  const ic = (k, on, setBtn) => `<span class="ic"><button type="button" data-eye="${k}" title="${on ? '숨기기' : '보이기'}">${EYE(on)}</button>${setBtn ? `<button type="button" data-set="${k}" title="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>` : ''}</span>`;
+  el.innerHTML = (open ? GROUPS().map(([k, label, col]) => { const [nm, val] = split(label); return `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
+      <i class="sw" style="background:${col}"></i><span class="nm">${nm}</span><span class="val">${val}</span>${ic(k, !!S.show[k], true)}</div>`; }).join('')
+      + `<div class="lg fibrow"><i class="sw" style="background:#9aa4b2"></i><span class="nm">피보나치</span><span class="fl">${FS_KEYS.map(k => `<button type="button" class="ft${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 보이기/숨기기"><i class="dot" style="background:${FS_COL[k]}"></i>${fsShort(k)}</button>`).join('')}<span class="vsep"></span><button type="button" class="ft${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 라벨 보이기/숨기기">라벨</button></span></div>`
+      + (user && others.length ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><i class="sw" style="background:#9aa4b2"></i><span class="nm">공유 드로잉</span><span class="val">${others.length}</span><span class="ic"><button type="button" data-oth="1" title="다른 사람이 공유한 드로잉 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></span></div>` : '') : '')
+    + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>' : '지표 <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>'}</button>`;
 }
 $('legend').addEventListener('pointerdown', e => e.stopPropagation());
 $('legend').addEventListener('click', e => {
