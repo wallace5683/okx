@@ -209,7 +209,7 @@ $('legend').addEventListener('click', e => {
   if (b && b.dataset.fsc) { const k = 'f' + b.dataset.fsc; S.show[k] = S.show[k] === 0 ? 1 : 0; if (sel >= 0 && !fibVis(drawings[sel])) sel = -1; save(); buildLegend(); changed(); return; }
   if (b && b.dataset.fset) { openFsCol(); return; }
   if (b && b.dataset.ftag) { S.show.ftag = S.show.ftag === 0 ? 1 : 0; save(); buildLegend(); changed(); return; }
-  if ((b && b.dataset.oth) || (row && row.dataset.oth)) { S.show.oth = S.show.oth === 0 ? 1 : 0; save(); buildLegend(); changed(); toast(S.show.oth ? '공유 그림을 보여요.' : '공유 그림을 숨겼어요. (나에게만 적용)', true); return; }
+  if ((b && b.dataset.oth) || (row && row.dataset.oth)) { S.show.oth = S.show.oth === 0 ? 1 : 0; save(); buildLegend(); changed(); toast(S.show.oth ? '공유 그림을 보여요.' : '공유 그림을 숨겼어요. (나에게만 적용)', true, 1); return; }
   if (row && row.classList.contains('fibrow')) return;
   const k = (b && b.dataset.eye) || (row && row.dataset.g); if (!k) return;
   S.show[k] = S.show[k] ? 0 : 1; save(); buildToggles(); render();
@@ -1260,7 +1260,7 @@ selBar.addEventListener('click', e => {
   else if (k.dataset.sb === 'alert') openAlert(i);
   else if (k.dataset.sb === 'del') deleteSel();
   else if (k.dataset.sb === 'share') toggleShare();
-  else if (k.dataset.sb === 'lock') { const d = drawings[i]; if (d.lock) delete d.lock; else d.lock = true; saveDrawings(); changed(); toast(d.lock ? '🔒 잠갔어요. 지우기·옮기기·가격 바꾸기가 막혀요.' : '잠금을 풀었어요.', true); }
+  else if (k.dataset.sb === 'lock') { const d = drawings[i]; if (d.lock) delete d.lock; else d.lock = true; saveDrawings(); changed(); toast(d.lock ? '🔒 잠갔어요. 지우기·옮기기·가격 바꾸기가 막혀요.' : '잠금을 풀었어요.', true, 1); }
   else if (k.dataset.sb === 'close') { sel = -1; changed(); }
   else if (k.dataset.sb === 'w' || k.dataset.sb === 'ls' || k.dataset.sb === 'fs') sbPop(k.dataset.sb, k);
 });
@@ -1314,7 +1314,7 @@ fibPop.addEventListener('click', e => {
   const p = e.target.closest('[data-tfs]'); if (!p) return;
   const k = p.dataset.tfs[0], n = +p.dataset.tfs.slice(1);
   setLastFs(k, n); fibToolMark(); fibToolPop(false); setTool('fib');
-  toast(`피보 ${FS_NAME[k]}${n > 1 ? ' ' + n + '번' : ''}(으)로 그려요. 시작점과 끝점을 찍어 주세요.`, true);
+  toast(`피보 ${FS_NAME[k]}${n > 1 ? ' ' + n + '번' : ''}(으)로 그려요. 시작점과 끝점을 찍어 주세요.`, true, 1);
 });
 document.addEventListener('pointerdown', e => { if (!fibPop.hidden && !e.target.closest('.tools [data-tool=fib]')) fibToolPop(false); });
 fibToolMark();
@@ -1398,7 +1398,7 @@ $('dClear').addEventListener('click', () => {
   clearTimeout(clearArm); clearArm = 0; b.classList.remove('warn'); b.title = '이 종목의 그림 모두 지우기';
   const kept = drawings.filter(d => d.lock);                    // 잠긴 그림은 남김
   drawings = kept; sel = -1; saveDrawings(); changed();
-  if (kept.length) toast(`잠긴 그림 ${kept.length}개는 남겨 두었어요.`, true);
+  if (kept.length) toast(`잠긴 그림 ${kept.length}개는 남겨 두었어요.`, true, 1);
 });
  
 ov.addEventListener('pointerdown', e => {
@@ -1709,7 +1709,7 @@ function openFib(i) {
       const k = fibSc(d), col = d.uc || FS_COL[k];
       S.show.fsc = { ...(S.show.fsc || {}), [k]:col }; S.show.fsu = 1; applyFsCol();
       for (const x of drawings) if (x.type === 'fib' && fibSc(x) === k) delete x.uc;
-      toast(`${FS_NAME[k]} 피보를 모두 이 색으로 바꿨어요.`, true);
+      toast(`${FS_NAME[k]} 피보를 모두 이 색으로 바꿨어요.`, true, 1);
     }
     setLastFs(fibSc(d), d.fn || 1); applyFsCol(); buildLegend(); fibToolMark(); selBarKey = '';
     redraw(); $('dlgTitle').textContent = `피보나치 설정 · ${fibName(d)}`; return true;
@@ -1906,7 +1906,8 @@ async function tgSend(text, cfg) {
     catch { return '텔레그램 연결 실패 (인터넷 확인)'; }
   }
 }
-function toast(msg, up) {
+function toast(msg, up, info) {
+  if (info) return;                                   // 작업 중 안내·확인 말풍선은 띄우지 않음 (알람·오류만)
   const el = document.createElement('div'); el.className = 'toast ' + (up ? 'up' : 'down'); el.textContent = msg;
   $('toasts').appendChild(el); setTimeout(() => el.remove(), 15000);
   el.addEventListener('click', () => el.remove());
@@ -2077,7 +2078,7 @@ function toggleShare() {
   if (sel < 0 || !drawings[sel]) { openShare(); return; }
   if (!user) { toast('그림을 공유하려면 먼저 로그인해 주세요', false); return; }
   const d = drawings[sel]; d.shared = !d.shared; saveDrawings(); changed();
-  toast(d.shared ? '이 그림을 공유했어요. 다른 사람 차트에도 보입니다.' : '이 그림 공유를 껐어요.', true);
+  toast(d.shared ? '이 그림을 공유했어요. 다른 사람 차트에도 보입니다.' : '이 그림 공유를 껐어요.', true, 1);
 }
 async function signalLog() {
   try {
@@ -2171,7 +2172,7 @@ async function openSignal(side, resume) {
       const d = sigDraft, body = { side, inst:S.inst, tf:S.tf, target:d.entry || '', memo:(d.memo || '').trim(),
         ...(close ? { pos:d.pos || 'all' } : { sl:d.sl || '', tp:d.tp || '', lev:d.lev || '' }) };
       sigDraft = null; changed();
-      toast(`${name} 신호 보내는 중…`, up);
+      toast(`${name} 신호 보내는 중…`, up, 1);
       try { const r = await fnCall('signal', body); toast(`${name} 신호 보냄: ${r.sent}/${r.total}명에게 텔레그램 전송`, up); }
       catch (e) { toast(`${name} 신호 실패: ${e.message}`, false); }
       finally { sigBusy = false; }
@@ -2219,7 +2220,7 @@ async function openShare() {
       try {
         if (nm && nm !== people.get(user.id)) { const { error } = await sbc.from('profiles').upsert({ user_id:user.id, name:nm, updated_at:new Date().toISOString() }, { onConflict:'user_id' }); if (error) throw error; }
         if (ups.length) { const { error } = await sbc.from('share_prefs').upsert(ups, { onConflict:'user_id,sender_id' }); if (error) throw error; }
-        toast('공유 설정을 저장했어요', true);
+        toast('공유 설정을 저장했어요', true, 1);
       } catch (e) { toast('공유 설정 저장 실패 (update-3.sql 실행했는지 확인): ' + errText(e), false); }
       await loadPeople(); loadOthers();
     },
@@ -2418,7 +2419,7 @@ function openTg() {
         if (c.dataset.was === c.value) continue;
         c.dataset.was = c.value;
         sbc.from('alert_lines').update({ tf:c.value }).eq('user_id', user.id).eq('id', c.dataset.dctf)
-          .then(({ error }) => toast(error ? '저장 실패: ' + errText(error) : 'DC 알람 시간봉을 ' + tfLabel(c.value) + '으로 바꿨어요', !error));
+          .then(({ error }) => toast(error ? '저장 실패: ' + errText(error) : 'DC 알람 시간봉을 ' + tfLabel(c.value) + '으로 바꿨어요', !error, !error));
       }
       for (const c of $('dlgBody').querySelectorAll('[data-dcsh]')) {
         if (c.dataset.was === String(c.checked)) continue;
