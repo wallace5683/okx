@@ -336,3 +336,7 @@ body.toolsFold #legend,body.toolsFold.touch #legend{left:58px}
 #fibpop button{display:grid;place-items:center;min-width:44px;height:32px;padding:0 6px;background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;color:var(--ink)}
 #fibpop button:hover{background:#252d38}
 #fibpop button[aria-pressed=true]{background:#252d38;border-color:var(--accent)}
+.frg{display:inline-flex;gap:4px;margin-left:6px}
+.frg button{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--ink);font-size:12px;cursor:pointer}
+.frg button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+body.touch .frg button{height:34px}

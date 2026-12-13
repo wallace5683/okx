@@ -1733,10 +1733,17 @@ function tgStatusText() {
   if (user) return tgLink && tgLink.linked ? `서버가 내 텔레그램(${escH(tgLink.name || '연결됨')})으로 보냄` : '연결 안 됨 (설정 ▾ → "알람·텔레그램"에서 연결)';
   return tgOn() ? '이 브라우저에서 보냄' : '연결 안 됨 (설정 ▾ → "알람·텔레그램"에서 연결)';
 }
+// 피보 알람 레벨 빠른 고르기: 조정(0~1) / 목표(1~5) / 해제
+$('dlgBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-frg]'); if (!b) return;
+  const [lo, hi] = b.dataset.frg ? b.dataset.frg.split(',').map(Number) : [1, 0];
+  for (const c of $('dlgBody').querySelectorAll('[data-flv]')) { const v = +c.dataset.flv; c.checked = v >= lo - 1e-9 && v <= hi + 1e-9; }
+  for (const x of $('dlgBody').querySelectorAll('[data-frg]')) x.setAttribute('aria-pressed', x === b && !!b.dataset.frg);
+});
 function alertForm(d, A) {
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const now = d.type === 'fib' ? null : candles.length ? lineAt(d, candles[candles.length - 1].t) : null;
-  const fibRows = d.type !== 'fib' ? '' : `<div class="frow wrap"><span>알람 받을 레벨</span>${fibOf(d).levels.filter(l => l.on && isFinite(l.v)).sort((m, n) => m.v - n.v)
+  const fibRows = d.type !== 'fib' ? '' : `<div class="frow wrap"><span>알람 받을 레벨</span><span class="frg"><button type="button" data-frg="0,1">조정 0~1</button><button type="button" data-frg="1,5">목표 1~5</button><button type="button" data-frg="">해제</button></span></div><div class="frow wrap">${fibOf(d).levels.filter(l => l.on && isFinite(l.v)).sort((m, n) => m.v - n.v)
     .map(l => `<label class="ck"><input type="checkbox" data-flv="${l.v}" ${(A.levels || [0.618]).includes(l.v) ? 'checked' : ''}> ${l.v} <small>(${fmtP(fibPrice(d, l.v))})</small></label>`).join('')}</div>`;
   const T = A.tp || {}, dp = d.type === 'fib' ? fibDepth(d) : null;
   const tpRows = d.type !== 'fib' ? '' : `${dp ? `<p class="hint" style="margin-top:8px">지금 위치: <b>${dp.now.toFixed(3)}</b>${dp.max != null ? ` · 끝점 이후 최고 <b>${dp.max.toFixed(3)}</b>` : ''} (0 = 끝점, 1 = 시작점, 1 넘으면 ${fibDir(d) === 'up' ? '상승' : '하락'} 목표 쪽)</p>` : ''}
