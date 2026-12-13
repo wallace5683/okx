@@ -324,3 +324,15 @@ body.toolsFold .tools #tFold svg{transform:rotate(180deg)}
 body.toolsFold .tools #tFold{height:36px}
 body.toolsFold #legend,body.toolsFold.touch #legend{left:58px}
 @media(max-width:600px){body.toolsFold #legend,body.toolsFold.touch #legend{left:56px}}
+/* 도구 막대 피보 버튼: 크기 고르기 */
+.tools [data-tool=fib]{position:relative}
+.tools .fsmark{position:absolute;right:1px;bottom:1px;min-width:12px;padding:0 2px;border-radius:3px;font:700 9px/12px system-ui,sans-serif;color:#0e1116;pointer-events:none}
+.tools .fsmark:empty{display:none}
+#fibpop{position:fixed;z-index:30;padding:6px;background:#1a2029;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+#fibpop[hidden]{display:none}
+#fibpop .fph{font-size:12px;color:var(--mute);margin:0 2px 6px}
+#fibpop .fsgrid{display:grid;grid-template-columns:auto repeat(3,auto);gap:4px;align-items:center}
+#fibpop .fsnm{font-size:12px;color:var(--mute);padding-right:6px}
+#fibpop button{display:grid;place-items:center;min-width:44px;height:32px;padding:0 6px;background:none;border:1px solid transparent;border-radius:6px;cursor:pointer;color:var(--ink)}
+#fibpop button:hover{background:#252d38}
+#fibpop button[aria-pressed=true]{background:#252d38;border-color:var(--accent)}

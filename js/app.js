@@ -901,6 +901,8 @@ function fibTemplate() {
 }
 function setFibDef(F) { try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} cloudSaveSettings(); }
 const lastFs = () => { try { const v = localStorage.getItem('okxfs'); return FS_COL[v] ? v : 'N'; } catch { return 'N'; } };
+const lastFn = () => { try { const n = +localStorage.getItem('okxfn'); return n > 1 && n <= 3 ? n : 1; } catch { return 1; } };
+const setLastFs = (k, n) => { try { localStorage.setItem('okxfs', k); localStorage.setItem('okxfn', String(n || 1)); } catch {} };
 const fibOf = d => d.fib || (d.fib = fibTemplate());
 const ov = $('draw');
 // 터치(모바일): 그리는 중 안내선, 선택한 그림 위 작은 메뉴
@@ -1232,7 +1234,7 @@ selBar.addEventListener('click', e => {
 });
 selBar.addEventListener('click', e => {
   const p = e.target.closest('[data-pw],[data-pls],[data-pfs]'), d = drawings[sel]; if (!p || !d) return;
-  if (p.dataset.pfs) { d.fs = p.dataset.pfs[0]; const n = +p.dataset.pfs.slice(1); if (n > 1) d.fn = n; else delete d.fn; try { localStorage.setItem('okxfs', d.fs); } catch {} selBar.querySelector('.sbpop').hidden = true; selBarKey = ''; saveDrawings(); changed(); return; }
+  if (p.dataset.pfs) { d.fs = p.dataset.pfs[0]; const n = +p.dataset.pfs.slice(1); if (n > 1) d.fn = n; else delete d.fn; setLastFs(d.fs, n); fibToolMark(); selBar.querySelector('.sbpop').hidden = true; selBarKey = ''; saveDrawings(); changed(); return; }
   if (p.dataset.pw) { const w = +p.dataset.pw; if (w === 1) delete d.w; else d.w = w; lastStyle.w = d.w; }
   else { if (p.dataset.pls) d.ls = p.dataset.pls; else delete d.ls; lastStyle.ls = d.ls; }
   selBar.querySelector('.sbpop').hidden = true; saveDrawings(); changed();
@@ -1250,7 +1252,39 @@ function setTool(t) {
   ov.classList.toggle('on', t !== 'cursor');
   changed();
 }
-$('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+$('tools').addEventListener('click', e => {
+  const b = e.target.closest('[data-tool]'); if (!b) return;
+  const t = b.dataset.tool;
+  if (t === 'fib') { const open = !fibPop.hidden; setTool('fib'); fibToolPop(!open); return; }
+  fibToolPop(false); setTool(t);
+});
+// 도구 막대의 피보 버튼: 누르면 이번에 그릴 피보 크기(일반·L·M·S, 1~3번)를 고르는 작은 창
+const fibPop = document.createElement('div'); fibPop.id = 'fibpop'; fibPop.hidden = true; document.body.appendChild(fibPop);
+function fibToolMark() {
+  const b = document.querySelector('.tools [data-tool=fib]'); if (!b) return;
+  let m = b.querySelector('.fsmark'); if (!m) { m = document.createElement('b'); m.className = 'fsmark'; b.appendChild(m); }
+  const k = lastFs(), n = lastFn();
+  m.textContent = k === 'N' && n === 1 ? '' : (k === 'N' ? '일' : k) + (n > 1 ? n : ''); m.style.background = FS_COL[k];
+}
+function fibToolPop(on) {
+  if (!on) { fibPop.hidden = true; return; }
+  const k0 = lastFs(), n0 = lastFn();
+  fibPop.innerHTML = `<div class="fph">그릴 피보 크기</div><div class="fsgrid">${FS_KEYS.map(k => `<span class="fsnm">${FS_NAME[k]}</span>` + [1, 2, 3].map(n => `<button type="button" data-tfs="${k}${n}" aria-pressed="${k === k0 && n === n0}"><b class="fsb" style="--fc:${FS_COL[k]}">${fsShort(k)}${n > 1 ? '-' + n : ''}</b></button>`).join('')).join('')}</div>`;
+  const r = document.querySelector('.tools [data-tool=fib]').getBoundingClientRect();
+  fibPop.hidden = false;
+  const h = fibPop.offsetHeight, w = fibPop.offsetWidth;
+  fibPop.style.left = Math.min(r.right + 6, innerWidth - w - 4) + 'px';
+  fibPop.style.top = Math.max(4, Math.min(r.top, innerHeight - h - 4)) + 'px';
+}
+fibPop.addEventListener('pointerdown', e => e.stopPropagation());
+fibPop.addEventListener('click', e => {
+  const p = e.target.closest('[data-tfs]'); if (!p) return;
+  const k = p.dataset.tfs[0], n = +p.dataset.tfs.slice(1);
+  setLastFs(k, n); fibToolMark(); fibToolPop(false); setTool('fib');
+  toast(`피보 ${FS_NAME[k]}${n > 1 ? ' ' + n + '번' : ''}(으)로 그려요. 시작점과 끝점을 찍어 주세요.`, true);
+});
+document.addEventListener('pointerdown', e => { if (!fibPop.hidden && !e.target.closest('.tools [data-tool=fib]')) fibToolPop(false); });
+fibToolMark();
 // 그리기 도구 막대 접기 (이 기기에 기억, 폰은 처음엔 접힌 채로)
 function setToolsFold(on) { document.body.classList.toggle('toolsFold', on); $('tFold').title = on ? '그리기 도구 펴기' : '그리기 도구 접기'; try { localStorage.setItem('okxtfold', on ? '1' : '0'); } catch {} }
 { let v = null; try { v = localStorage.getItem('okxtfold'); } catch {} setToolsFold(v == null ? matchMedia('(pointer:coarse)').matches : v === '1'); }
@@ -1308,14 +1342,14 @@ ov.addEventListener('pointerdown', e => {
     if (tool === 'hray') { pending = { type:'hline', ray:true, t:snapT(pt.t), p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (tool === 'hline') { pending = { type:'hline', p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (tool === 'vline') { pending = { type:'vline', t:snapT(pt.t), color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
-    if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); pending.fs = lastFs(); } tdraw = { x, y, second:false }; }
+    if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); pending.fs = lastFs(); if (lastFn() > 1) pending.fn = lastFn(); fibToolPop(false); } tdraw = { x, y, second:false }; }
     else { pending.b = pt; tdraw = { x, y, second:true }; }             // 두 번째 점: 톡 누르고 끌어서 맞추기
     changed(); return;
   }
   if (tool === 'hray') { drawings.push({ type:'hline', ray:true, t:snapT(pt.t), p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (tool === 'vline') { drawings.push({ type:'vline', t:snapT(pt.t), color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
-  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); pending.fs = lastFs(); } changed(); return; }
+  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); pending.fs = lastFs(); if (lastFn() > 1) pending.fn = lastFn(); fibToolPop(false); } changed(); return; }
   pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 });
 let pickTouch = false;
@@ -1487,7 +1521,7 @@ function openFib(i) {
       <label>목표 <select id="fFd"><option value="">자동 (${fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락'})</option><option value="up" ${d.fd === 'up' ? 'selected' : ''}>▲ 상승 목표</option><option value="down" ${d.fd === 'down' ? 'selected' : ''}>▼ 하락 목표</option></select></label></div>
     <p class="hint" style="margin:4px 0 10px">일반 = 크기 구분 없음, L 라지 = 장기 큰 파동, M 미디엄 = 지금 파동의 목표, S 스몰 = 그 안의 반등·반락. 크기별로 차트 왼쪽 위 FIB에서 보이기/숨기기.</p>`;
   const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd } : null;
-  const readFs = () => { if (!d || !$('fFs')) return; d.fs = $('fFs').value; const n = +$('fFn').value; if (n > 1) d.fn = n; else delete d.fn; const v = $('fFd').value; if (v) d.fd = v; else delete d.fd; try { localStorage.setItem('okxfs', d.fs); } catch {} };
+  const readFs = () => { if (!d || !$('fFs')) return; d.fs = $('fFs').value; const n = +$('fFn').value; if (n > 1) d.fn = n; else delete d.fn; const v = $('fFd').value; if (v) d.fd = v; else delete d.fd; setLastFs(d.fs, n); fibToolMark(); };
   const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + _fibForm(F2);
   dlgOpen(d ? `피보나치 설정 · ${fibName(d)}` : '새 피보나치 기본 설정', fibForm2(F), {
     live: read,
