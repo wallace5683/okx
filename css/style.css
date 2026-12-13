@@ -361,3 +361,6 @@ body.touch .frg button{height:34px}
 #legend .tagb{min-width:34px}
 body.touch #otree .orow{min-height:40px}
 @media(max-width:600px){#otree{right:8px;left:56px;width:auto;max-width:none;top:54px;max-height:calc(100% - 110px)}}
+#legend .fsc.tagb{--fc:#9aa4b2}
+#legend .fsc.fset{opacity:1;border-color:transparent;color:var(--mute);background:none;font-size:13px}
+#legend .fsc.fset:hover{color:var(--ink)}

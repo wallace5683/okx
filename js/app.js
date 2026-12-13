@@ -53,7 +53,9 @@ const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
 const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
-const FS_COL = { N:'#9aa4b2', L:'#ffca28', M:'#26c6da', S:'#f06292' }, FS_NAME = { N:'일반', L:'라지', M:'미디엄', S:'스몰' };
+const FS_DEF = { N:'#9aa4b2', L:'#ffca28', M:'#ab47bc', S:'#4caf50' }, FS_COL = { ...FS_DEF }, FS_NAME = { N:'일반', L:'라지', M:'미디엄', S:'스몰' };
+function applyFsCol() { const o = (S.show && S.show.fsc) || {}; for (const k of ['L', 'M', 'S']) FS_COL[k] = /^#[0-9a-f]{6}$/i.test(o[k] || '') ? o[k] : FS_DEF[k]; }
+const fsUni = d => S.show.fsu === 1 && fibSc(d) !== 'N';      // L·M·S 피보는 모든 레벨을 크기 색 하나로
 const FS_KEYS = ['N', 'L', 'M', 'S'], fsShort = k => k === 'N' ? '일반' : k;
 const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
   ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol]]; };
@@ -189,12 +191,12 @@ $('btnPanel').addEventListener('click', () => {
 // ---------- 차트 왼쪽 위 지표 목록: 눈 버튼으로 켜고 끄기, ⚙ 로 설정 (트레이딩뷰처럼) ----------
 function EYE(on) { return `<svg viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>${on ? '' : '<path d="M4 20L20 4"/>'}</svg>`; }
 function buildLegend() {
-  const el = $('legend'); if (!el) return;
+  const el = $('legend'); if (!el) return; applyFsCol();
   const open = !!S.show.lg;
   el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
       <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
       <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
-    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
+    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb fset" data-fset="1" title="피보 크기별 색 (L·M·S)">⚙</button><button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
       + (user ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 그림${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
     + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
 }
@@ -204,6 +206,7 @@ $('legend').addEventListener('click', e => {
   if (b && b.dataset.fold) { S.show.lg = S.show.lg ? 0 : 1; save(); buildLegend(); return; }
   if (b && b.dataset.set) { openInd(b.dataset.set); return; }
   if (b && b.dataset.fsc) { const k = 'f' + b.dataset.fsc; S.show[k] = S.show[k] === 0 ? 1 : 0; if (sel >= 0 && !fibVis(drawings[sel])) sel = -1; save(); buildLegend(); changed(); return; }
+  if (b && b.dataset.fset) { openFsCol(); return; }
   if (b && b.dataset.ftag) { S.show.ftag = S.show.ftag === 0 ? 1 : 0; save(); buildLegend(); changed(); return; }
   if ((b && b.dataset.oth) || (row && row.dataset.oth)) { S.show.oth = S.show.oth === 0 ? 1 : 0; save(); buildLegend(); changed(); toast(S.show.oth ? '공유 그림을 보여요.' : '공유 그림을 숨겼어요. (나에게만 적용)', true); return; }
   if (row && row.classList.contains('fibrow')) return;
@@ -1077,10 +1080,10 @@ function shapeSVG(d, i, V, preview) {
     const L = F.extL ? g.x : L0, Rr = F.extR ? R : R0;
     if (F.fill) for (let k = 0; k < lv.length - 1; k++) {
       const ya = V.Y(price(lv[k].v)), yb = V.Y(price(lv[k + 1].v));
-      out += `<rect x="${L}" y="${Math.min(ya, yb)}" width="${Rr - L}" height="${Math.abs(yb - ya)}" fill="${esc(lv[k + 1].c)}" fill-opacity="0.1"/>`;
+      out += `<rect x="${L}" y="${Math.min(ya, yb)}" width="${Rr - L}" height="${Math.abs(yb - ya)}" fill="${esc(fsUni(d) ? FS_COL[fibSc(d)] : lv[k + 1].c)}" fill-opacity="${fsUni(d) ? 0.05 : 0.1}"/>`;
     }
     for (const l of lv) {
-      const pv = price(l.v), y = V.Y(pv), c = esc(l.c);
+      const pv = price(l.v), y = V.Y(pv), c = esc(fsUni(d) ? FS_COL[fibSc(d)] : l.c);
       out += `<line x1="${L}" y1="${y}" x2="${Rr}" y2="${y}" stroke="${c}" stroke-width="1"/>`;
       const txt = (F.label ? String(l.v) : '') + (F.price ? (F.label ? ' (' + fmtP(pv) + ')' : fmtP(pv)) : '');
       if (txt) out += F.extL ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`
@@ -1475,6 +1478,18 @@ document.addEventListener('keydown', e => {
 // ---------- 설정 대화상자 (지표 설정, 피보나치 설정) ----------
 const dlg = $('dlg');
 let dlgH = {};
+// 피보 크기별 색: 라지·미디엄·스몰 피보를 레벨마다 다른 색 대신 한 색으로 (한꺼번에 바꾸기)
+function openFsCol() {
+  const old = JSON.stringify({ fsc:S.show.fsc, fsu:S.show.fsu });
+  const row = k => `<label>${FS_NAME[k]} <input type="color" id="fsc${k}" value="${FS_COL[k]}"></label>`;
+  const read = () => { S.show.fsc = { L:$('fscL').value, M:$('fscM').value, S:$('fscS').value }; S.show.fsu = $('fsuOn').checked ? 1 : 0; applyFsCol(); buildLegend(); fibToolMark(); selBarKey = ''; changed(); };
+  dlgOpen('피보 크기별 색', `<div class="frow"><label class="ck"><input type="checkbox" id="fsuOn" ${S.show.fsu === 1 ? 'checked' : ''}> 라지·미디엄·스몰 피보는 모든 레벨을 한 색으로</label></div>
+    <div class="frow wrap">${['L', 'M', 'S'].map(row).join('')}</div>
+    <p class="hint">이미 그린 피보에도 바로 적용돼요. 일반 피보는 지금처럼 레벨마다 다른 색이에요. 이 설정은 나에게만 적용돼요.</p>`, {
+    live: read, ok: () => { read(); save(); },
+    cancel: () => { const o = JSON.parse(old); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); fibToolMark(); selBarKey = ''; changed(); },
+    reset: () => { $('fscL').value = FS_DEF.L; $('fscM').value = FS_DEF.M; $('fscS').value = FS_DEF.S; $('fsuOn').checked = true; read(); } });
+}
 function dlgOpen(title, html, h) {
   $('dlgTitle').textContent = title; $('dlgBody').innerHTML = html; dlgH = h;
   $('dlgSaveDef').hidden = !h.saveDef; $('dlgReset').hidden = !h.reset;
