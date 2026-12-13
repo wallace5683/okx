@@ -891,6 +891,9 @@ const FIB_BASE = { levels:[
     { v:1, on:true, c:'#787b86' }, { v:1.618, on:true, c:'#2962ff' }, { v:2.618, on:false, c:'#f23645' },
     { v:3.618, on:false, c:'#9c27b0' }, { v:4.236, on:false, c:'#e91e63' } ],
   price:true, label:true, fill:true, extL:false, extR:false, rev:false };
+// 설정 창에 늘 보이는 여분 레벨 4칸 (꺼진 채로, 숫자를 바꿔 쓰면 됨)
+const FIB_EXTRA = [{ v:1.272, c:'#81c784' }, { v:1.414, c:'#4db6ac' }, { v:2, c:'#7986cb' }, { v:3, c:'#ba68c8' }];
+function padFib(F) { for (const x of FIB_EXTRA) if (!F.levels.some(l => Math.abs(l.v - x.v) < 1e-9)) F.levels.push({ v:x.v, on:false, c:x.c }); F.levels.sort((a, b) => a.v - b.v); return F; }
 function fibTemplate() {
   try { const t = JSON.parse(localStorage.getItem('okxfibdef') || 'null'); if (t && Array.isArray(t.levels)) return t; } catch {}
   return structuredClone(FIB_BASE);
@@ -1461,7 +1464,7 @@ function fibForm(F) {
 }
 function openFib(i) {
   const d = i == null ? null : drawings[i];
-  let F = d ? fibOf(d) : fibTemplate();
+  let F = padFib(d ? fibOf(d) : fibTemplate());
   const before = structuredClone(F);
   const read = () => {
     F.levels = [...$('dlgBody').querySelectorAll('tr[data-r]')].map(tr => {
