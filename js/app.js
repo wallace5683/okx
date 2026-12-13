@@ -194,7 +194,8 @@ function buildLegend() {
   el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
       <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
       <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
-    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}</div>` : '')
+    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
+      + (user ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 그림${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
     + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
 }
 $('legend').addEventListener('pointerdown', e => e.stopPropagation());
@@ -203,6 +204,8 @@ $('legend').addEventListener('click', e => {
   if (b && b.dataset.fold) { S.show.lg = S.show.lg ? 0 : 1; save(); buildLegend(); return; }
   if (b && b.dataset.set) { openInd(b.dataset.set); return; }
   if (b && b.dataset.fsc) { const k = 'f' + b.dataset.fsc; S.show[k] = S.show[k] === 0 ? 1 : 0; if (sel >= 0 && !fibVis(drawings[sel])) sel = -1; save(); buildLegend(); changed(); return; }
+  if (b && b.dataset.ftag) { S.show.ftag = S.show.ftag === 0 ? 1 : 0; save(); buildLegend(); changed(); return; }
+  if ((b && b.dataset.oth) || (row && row.dataset.oth)) { S.show.oth = S.show.oth === 0 ? 1 : 0; save(); buildLegend(); changed(); toast(S.show.oth ? '공유 그림을 보여요.' : '공유 그림을 숨겼어요. (나에게만 적용)', true); return; }
   if (row && row.classList.contains('fibrow')) return;
   const k = (b && b.dataset.eye) || (row && row.dataset.g); if (!k) return;
   S.show[k] = S.show[k] ? 0 : 1; save(); buildToggles(); render();
@@ -947,7 +950,7 @@ function cloudSaveDrawings() {
   }, 800));
 }
 function saveDrawings() { writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }
-function changed() { ver++; drawRefresh(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
+function changed() { ver++; drawRefresh(); const ot = $('otree'); if (ot && !ot.hidden) buildTree(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
  
 // 시각 ↔ 봉 위치(소수 가능)
 function tToIdx(t) {
@@ -1090,7 +1093,7 @@ function shapeSVG(d, i, V, preview) {
       const fc = FS_COL[fibSc(d)], up = fibDir(d) === 'up', dp = preview && i === -1 ? null : fibDepth(d);
       const txt = `${fibTag(d)} ${up ? '▲ 상승 목표' : '▼ 하락 목표'}` + (dp ? ` · 지금 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최고 ${dp.max.toFixed(3)}` : '') : '');
       const tx = Math.max(g.x + 2, Math.min(x1, x2)), ty = Math.min(y1, y2) - 8, tw = [...txt].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.8), 12);
-      out += `<g class="ftag"><rect x="${tx}" y="${ty - 14}" width="${tw}" height="18" rx="4" fill="${fc}" fill-opacity="0.92"/><text x="${tx + 6}" y="${ty - 1}" fill="#0e1116">${txt}</text></g>`;
+      if (S.show.ftag !== 0 || i === sel) out += `<g class="ftag"><rect x="${tx}" y="${ty - 14}" width="${tw}" height="18" rx="4" fill="${fc}" fill-opacity="0.92"/><text x="${tx + 6}" y="${ty - 1}" fill="#0e1116">${txt}</text></g>`;
     }
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
   }
@@ -1121,8 +1124,8 @@ function drawRefresh() {
   lastKey = key;
   const g = V.g;
   // 다른 사람이 공유한 그림 (보기 전용, 흐리게 + 이름)
-  let body = others.filter(fibVis).map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
-  body += drawings.map((d, i) => !fibVis(d) ? '' : shapeSVG(d, i, V, false) + (d.shared || d.lock ? byTag(d, V, d.lock ? (d.shared ? '🔒 잠금 · 공유' : '🔒 잠금') : '공유', false) : '')).join('');
+  let body = (S.show.oth === 0 ? [] : others).filter(d => fibVis(d) && !othHidden(d)).map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
+  body += drawings.map((d, i) => !fibVis(d) || (d.hide && i !== sel) ? '' : shapeSVG(d, i, V, false) + (d.shared || d.lock ? byTag(d, V, d.lock ? (d.shared ? '🔒 잠금 · 공유' : '🔒 잠금') : '공유', false) : '')).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
   if (sigDraft && (dlg.open || pickMode)) {                       // 신호 창의 진입·손절·익절 가격을 차트에 미리 표시
     const R = g.x + g.width, cols = { entry: sigDraft.side === 'buy' ? '#26a69a' : sigDraft.side === 'sell' ? '#ef5350' : '#9aa4b2', sl:'#ff9800', tp:'#42a5f5' };
@@ -1285,6 +1288,64 @@ fibPop.addEventListener('click', e => {
 });
 document.addEventListener('pointerdown', e => { if (!fibPop.hidden && !e.target.closest('.tools [data-tool=fib]')) fibToolPop(false); });
 fibToolMark();
+
+// ---------- 개체 목록 (트레이딩뷰 object tree처럼): 눌러서 고르기, 눈으로 숨기기 (나에게만) ----------
+function othKey(d) { return d._by + ':' + d.id; }
+function othHidden(d) { return (S.show.hb || []).includes(d._by) || (S.show.ho || []).includes(othKey(d)); }
+const toggleIn = (k, v) => { const a = new Set(S.show[k] || []); a.has(v) ? a.delete(v) : a.add(v); S.show[k] = [...a]; save(); };
+function objName(d) {
+  if (d.type === 'fib') return '피보 ' + fibName(d);
+  if (d.type === 'hline') return (d.ray ? '수평 레이 ' : '수평선 ') + fmtP(d.p);
+  return { trend:'추세선', vline:'수직선', pen:'펜', range:'범위' }[d.type] || d.type;
+}
+const objT = d => d.type === 'pen' ? (d.pts || [{}])[0].t : d.a ? Math.min(d.a.t, d.b ? d.b.t : d.a.t) : d.t;
+function objRow(d, attr, hidden, on) {
+  const col = d.type === 'fib' ? FS_COL[fibSc(d)] : (d.color || '#9aa4b2');
+  const icons = (d.lock ? '🔒' : '') + (d.alert && d.alert.on ? '🔔' : '') + (d.shared ? '👥' : '');
+  return `<div class="orow${on ? ' on' : ''}${hidden ? ' off' : ''}" ${attr}><span class="sw" style="background:${col}"></span><span class="onm">${escH(objName(d))}</span><span class="oic">${icons}</span><button type="button" class="oeye" title="${hidden ? '보이기' : '숨기기'}">${EYE(!hidden)}</button></div>`;
+}
+function buildTree() {
+  const el = $('otree'); if (el.hidden) return;
+  let h = `<div class="oth"><b>개체 목록</b><span class="hint">눌러서 선택 · 눈은 나에게만 숨김</span><button type="button" data-oclose title="닫기">✕</button></div>`;
+  h += `<div class="ogrp">내 그림 (${drawings.length})</div>` + (drawings.length ? drawings.map((d, i) => objRow(d, `data-oi="${i}"`, !!d.hide || !fibVis(d), i === sel)).reverse().join('') : '<div class="oempty">아직 없어요</div>');
+  if (user) {
+    const by = new Map(); for (const d of others) { if (!by.has(d._by)) by.set(d._by, []); by.get(d._by).push(d); }
+    for (const [uid, list] of by) {
+      const hb = (S.show.hb || []).includes(uid);
+      h += `<div class="ogrp orow${hb ? ' off' : ''}" data-ob="${escH(uid)}">👤 ${escH(nameOf(uid))} (${list.length})<button type="button" class="oeye" title="이 사람 그림 모두 ${hb ? '보이기' : '숨기기'}">${EYE(!hb)}</button></div>`
+        + list.map(d => objRow(d, `data-oo="${escH(othKey(d))}"`, hb || (S.show.ho || []).includes(othKey(d)) || S.show.oth === 0, false)).join('');
+    }
+  }
+  el.innerHTML = h;
+}
+function goToObj(d) {                                     // 화면 밖이면 그 그림이 보이게 옮기기
+  const t = objT(d); if (t == null) return;
+  const dz = (chart.getOption().dataZoom || [])[0]; if (!dz || dz.startValue == null) return;
+  const i = Math.max(0, Math.min(candles.length - 1, tToIdx(t))), s = dz.startValue, e = dz.endValue, span = e - s;
+  if (i >= s && i <= e) return;
+  const ns = Math.max(0, Math.round(i - span * 0.3));
+  chart.dispatchAction({ type:'dataZoom', dataZoomIndex:0, startValue:ns, endValue:ns + span });
+}
+$('tTree').addEventListener('click', () => { const el = $('otree'); el.hidden = !el.hidden; $('tTree').setAttribute('aria-pressed', !el.hidden); buildTree(); });
+$('otree').addEventListener('pointerdown', e => e.stopPropagation());
+$('otree').addEventListener('click', e => {
+  if (e.target.closest('[data-oclose]')) { $('otree').hidden = true; $('tTree').setAttribute('aria-pressed', false); return; }
+  const eye = e.target.closest('.oeye'), r = e.target.closest('[data-oi],[data-oo],[data-ob]'); if (!r) return;
+  if (r.dataset.ob) { toggleIn('hb', r.dataset.ob); if (S.show.oth === 0) { S.show.oth = 1; save(); buildLegend(); } changed(); return; }
+  if (r.dataset.oo) { if (eye) { toggleIn('ho', r.dataset.oo); if (S.show.oth === 0) { S.show.oth = 1; save(); buildLegend(); } changed(); } return; }
+  const i = +r.dataset.oi, d = drawings[i]; if (!d) return;
+  if (eye) {
+    if (!fibVis(d)) { S.show['f' + fibSc(d)] = 1; save(); buildLegend(); delete d.hide; }
+    else if (d.hide) delete d.hide; else { d.hide = true; if (sel === i) sel = -1; }
+    saveDrawings(); changed(); return;
+  }
+  if (d.hide) delete d.hide;
+  if (!fibVis(d)) { S.show['f' + fibSc(d)] = 1; save(); buildLegend(); }
+  if (tool !== 'cursor') setTool('cursor');
+  sel = i; goToObj(d); saveDrawings();
+  if (innerWidth <= 600) { $('otree').hidden = true; $('tTree').setAttribute('aria-pressed', false); }   // 폰: 목록이 차트를 가리니 고르면 닫기
+  changed();
+});
 // 그리기 도구 막대 접기 (이 기기에 기억, 폰은 처음엔 접힌 채로)
 function setToolsFold(on) { document.body.classList.toggle('toolsFold', on); $('tFold').title = on ? '그리기 도구 펴기' : '그리기 도구 접기'; try { localStorage.setItem('okxtfold', on ? '1' : '0'); } catch {} }
 { let v = null; try { v = localStorage.getItem('okxtfold'); } catch {} setToolsFold(v == null ? matchMedia('(pointer:coarse)').matches : v === '1'); }
@@ -1876,7 +1937,7 @@ async function loadOthers() {
 }
 // 내 그림 중 공유를 켠 것만 올리기 (알람 설정은 빼고)
 function cloudSaveShared(inst, items) {
-  const pub = items.filter(d => d.shared).map(d => { const c = { ...d }; delete c.alert; delete c.shared; return c; });
+  const pub = items.filter(d => d.shared).map(d => { const c = { ...d }; delete c.alert; delete c.shared; delete c.hide; return c; });
   sbc.from('shared_drawings').upsert({ user_id:user.id, inst, items:pub, updated_at:new Date().toISOString() }, { onConflict:'user_id,inst' })
     .then(({ error }) => { if (error && pub.length) toast('그림 공유 저장 실패 (update-3.sql 실행했는지 확인): ' + errText(error), false); }, () => {});
 }
