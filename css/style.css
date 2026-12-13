@@ -302,3 +302,11 @@ body.touch #selbar .sep{margin:0 1px}
 .tfbar .itf{right:-10px;padding-right:10px}
 @media(max-width:600px){.tfbar .itf{right:-6px;padding-right:6px}}
 #selbar button.dim{opacity:.35}
+/* 피보 크기 (L·M·S) */
+#draw .ftag text{font:600 11px "IBM Plex Sans KR",sans-serif}
+#legend .fibrow{gap:4px;cursor:default}
+#legend .fsc{width:auto;min-width:24px;height:20px;padding:0 6px;font:600 11px "IBM Plex Mono",monospace;border:1px solid var(--fc);color:var(--fc);opacity:.4;border-radius:5px}
+#legend .fsc.on{background:var(--fc);color:#0e1116;opacity:1}
+body.touch #legend .fsc{height:28px;min-width:32px}
+.fsb{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--fc);color:#0e1116;font:600 12px "IBM Plex Mono",monospace}
+.fsrow select{min-width:90px}
