@@ -36,7 +36,7 @@
       <option value="XRP-USDT-SWAP"><option value="DOGE-USDT-SWAP"><option value="BTC-USDT"><option value="ETH-USDT">
     </datalist>
     <button type="submit">적용</button>
-    <label for="bars">불러올 봉</label>
+    <label for="bars">봉 개수</label>
     <select id="bars">
       <option value="1000">1000</option><option value="2000" selected>2000</option><option value="3000">3000</option><option value="5000">5000</option>
     </select>
@@ -70,11 +70,11 @@
     <button type="button" data-tool="fib" title="피보나치 되돌림: 시작점과 끝점을 클릭"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 9.5h18M3 12h18M3 14.5h18M3 19h18"/></svg></button>
     <button type="button" hidden id="dSet" title="피보나치 설정 (피보나치를 선택한 뒤, 또는 더블클릭)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
     <button type="button" data-tool="path" title="패스: 점을 차례로 클릭해 꺾은선 화살표 (더블클릭·Enter로 끝)"><svg viewBox="0 0 24 24"><path d="M3 19l6-9 4 6 7-11"/><path d="M16 5h4v4"/></svg></button>
-    <button type="button" data-tool="text" title="글자: 넣을 곳을 클릭하고 글자를 쓰세요"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button>
+    <button type="button" data-tool="text" title="텍스트: 넣을 곳을 클릭"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button>
     <button type="button" data-tool="range" title="날짜·가격 범위: 두 점을 클릭 (가격 변화, 봉 수, 기간 표시)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 7v10M9 10l3-3 3 3M7 12h10M14 9l3 3-3 3"/></svg></button>
     <button type="button" hidden id="dAlert" title="알람: 추세선·수평선을 선택한 뒤 누르거나 선을 더블클릭 (선택 없이 누르면 텔레그램 설정)"><svg viewBox="0 0 24 24"><path d="M12 4c-3 0-5 2.2-5 5v4l-2 3h14l-2-3V9c0-2.8-2-5-5-5zM10 19a2 2 0 0 0 4 0"/></svg></button>
     <button type="button" hidden id="dShare" title="공유: 그림을 고른 뒤 누르면 다른 사람 차트에도 보임 (알람도 같이 공유). 그림 없이 누르면 공유 설정" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button>
-    <button type="button" id="tTree" title="개체 목록: 그린 것 전부 보기, 눌러서 선택, 눈으로 숨기기" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h3M4 12h3M4 19h3M10 5h10M10 12h10M10 19h10"/></svg></button>
+    <button type="button" id="tTree" title="개체 트리: 드로잉 목록, 눌러서 선택, 눈으로 숨기기" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h3M4 12h3M4 19h3M10 5h10M10 12h10M10 19h10"/></svg></button>
     <button type="button" hidden id="dDel" title="선택한 그림 지우기 (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg></button>
     <button type="button" id="dClear" title="이 종목의 그림 모두 지우기 (잠긴 그림은 남김)"><svg viewBox="0 0 24 24"><path d="M4 4l16 16M20 4L4 20"/></svg></button>
   </div>
@@ -85,8 +85,8 @@
     <h2 id="dlgTitle">설정</h2>
     <div id="dlgBody"></div>
     <div class="dlgb">
-      <button type="button" id="dlgReset" class="ghost">기본값으로</button>
-      <button type="button" id="dlgSaveDef" class="ghost" hidden>새 피보나치 기본값으로 저장</button>
+      <button type="button" id="dlgReset" class="ghost">초기화</button>
+      <button type="button" id="dlgSaveDef" class="ghost" hidden>기본값으로 저장</button>
       <span class="sp"></span>
       <button type="button" id="dlgCancel" class="ghost">취소</button>
       <button type="button" id="dlgOk" class="pri">확인</button>

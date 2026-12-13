@@ -69,7 +69,7 @@ function togglesList() {
     ['hh3',`HH3 (${p[2]} 상단)`,d.up[2]], ['ll3',`LL3 (${p[2]} 하단)`,d.lo[2]],
     ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
     ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
-    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','정보창 (값 목록)','#9aa'],
+    ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','데이터 창','#9aa'],
     ['xpc','십자선 항상 (PC)','#d7dde5'], ['xmb','십자선 항상 (폰)','#d7dde5'],
   ];
 }
@@ -125,7 +125,7 @@ const tfShown = () => { const l = Array.isArray(S.tfList) && S.tfList.length ? S
 function buildTfBar() {
   $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
     + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>'
-    + `<label class="itf" title="지표(DC·BB·SMA)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 기준</span><select id="itf"><option value="">차트와 같음</option>${
+    + `<label class="itf" title="지표(DC·BB·SMA)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 시간봉</span><select id="itf"><option value="">차트 시간봉</option>${
       TFS.filter(x => x[2] > tfInfo()[2]).map(([k, , , l]) => `<option value="${k}" ${k === S.itf ? 'selected' : ''}>${l} 고정</option>`).join('')}</select></label>`;
   $('tfs').classList.toggle('itfOn', !!itfInfo());
 }
@@ -197,8 +197,8 @@ function buildLegend() {
   el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
       <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
       <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
-    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 이름표(M ▲ 상승 목표 · 지금…) 보이기/숨기기">태그</button></div>`
-      + (user && others.length ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 그림${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
+    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}<button type="button" class="fsc tagb${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 라벨 보이기/숨기기">라벨</button></div>`
+      + (user && others.length ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><span class="nm">👥 공유 드로잉${others.length ? '' : ' (없음)'}</span><button type="button" data-oth="1" title="다른 사람이 공유한 그림 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></div>` : '') : '')
     + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
 }
 $('legend').addEventListener('pointerdown', e => e.stopPropagation());
@@ -915,6 +915,7 @@ const fnOf = d => fibSc(d) === 'M' && d.fn >= 1 ? d.fn : 0;
 function setFsN(d, k, n) { d.fs = k; if (k === 'M' && n > 0) d.fn = n; else delete d.fn; }
 const lastFn = () => { try { const n = +localStorage.getItem('okxfn2'); return lastFs() === 'M' && n >= 1 && n <= 2 ? n : 0; } catch { return 0; } };
 const setLastFs = (k, n) => { try { localStorage.setItem('okxfs', k); localStorage.setItem('okxfn2', String(k === 'M' ? n || 0 : 0)); } catch {} };
+const fsMenu = (attr, k0, n0) => `<div class="fsmenu">${FS_OPTS.map(([k, n]) => `<button type="button" class="fsi${k === k0 && n === n0 ? ' on' : ''}" ${attr}="${k}${n}"><i class="dot" style="background:${FS_COL[k]}"></i>${fsOptName(k, n)}</button>`).join('')}</div>`;
 const fsChips = (attr, k0, n0, cls = '') => FS_OPTS.map(([k, n]) => `<button type="button" class="${cls}" ${attr}="${k}${n}" aria-pressed="${k === k0 && n === n0}"><b class="fsb" style="--fc:${FS_COL[k]}">${fsOptName(k, n)}</b></button>`).join('');
 const fibOf = d => d.fib || (d.fib = fibTemplate());
 const ov = $('draw');
@@ -1125,7 +1126,7 @@ function shapeSVG(d, i, V, preview) {
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/>`;
     {                                                        // 크기·방향 이름표 (예: M-2 하락 목표)
       const fc = FS_COL[fibSc(d)], up = fibDir(d) === 'up', dp = preview && i === -1 ? null : fibDepth(d);
-      const txt = `${fibTag(d)} ${up ? '▲ 상승 목표' : '▼ 하락 목표'}` + (dp ? ` · 지금 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최고 ${dp.max.toFixed(3)}` : '') : '');
+      const txt = `${fibTag(d)} ${up ? '▲ 상승' : '▼ 하락'}` + (dp ? ` · 현재 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최대 ${dp.max.toFixed(3)}` : '') : '');
       const tx = Math.max(g.x + 2, Math.min(x1, x2)), ty = Math.min(y1, y2) - 8, tw = [...txt].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.8), 12);
       if (S.show.ftag !== 0 || i === sel) out += `<g class="ftag"><rect x="${tx}" y="${ty - 14}" width="${tw}" height="18" rx="4" fill="${fc}" fill-opacity="0.92"/><text x="${tx + 6}" y="${ty - 1}" fill="#0e1116">${txt}</text></g>`;
     }
@@ -1205,8 +1206,8 @@ function placeSelBar(V) {
       + `<label class="sbc" title="선 색">${SB_ICON.pen}<i class="cbar"></i><input type="color" data-sb="color" value="${esc(d.type === 'fib' ? (d.uc || FS_COL[fibSc(d)]) : (d.color || drawColor))}"></label>`
       + (lined ? b('w', '선 굵기', '') + b('ls', '선 모양', '') : '')
       + `<span class="sep"></span>`
-      + (d.type === 'fib' ? b('fs', '피보 크기 (L·M·S)', '') : '')
-      + (d.type === 'text' ? b('set', '글자 고치기') : d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
+      + (d.type === 'fib' ? b('fs', '피보 구분 (일반·L·M·S)', '') : '')
+      + (d.type === 'text' ? b('set', '텍스트 편집') : d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
       + (d.type === 'fib' ? b('alert', '알람') : '')
       + b('share', '공유 켜기/끄기') + b('lock', '잠금 (지우기·옮기기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
       + '<div class="sbpop" hidden></div>';
@@ -1217,7 +1218,7 @@ function placeSelBar(V) {
   const dlb = selBar.querySelector('[data-sb=del]'); if (dlb) dlb.classList.toggle('dim', !!d.lock);
   const cb = selBar.querySelector('.cbar'); if (cb) cb.style.background = esc(d.color || drawColor);
   const wb = selBar.querySelector('[data-sb=w]'); if (wb) wb.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 6h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 18.5h16" stroke-width="3.2"/></svg>' + `<span>${d.w || 1}px</span>`;
-  const fsb = selBar.querySelector('[data-sb=fs]'); if (fsb) fsb.innerHTML = `<b class="fsb" style="--fc:${FS_COL[fibSc(d)]}">${fibTag(d)} ${fibDir(d) === 'up' ? '▲' : '▼'}</b><span class="fsl">크기 ▾</span>`;
+  const fsb = selBar.querySelector('[data-sb=fs]'); if (fsb) fsb.innerHTML = `<i class="dot" style="background:${FS_COL[fibSc(d)]}"></i><span class="fsl">${fibTag(d)} ▾</span>`;
   const lb = selBar.querySelector('[data-sb=ls]'); if (lb) lb.innerHTML = lineIcon(1.6, d.ls || '');
   if (sbPin) {                                          // 옮겨 둔 자리
     const W = ov.clientWidth, H = ov.clientHeight, w = selBar.offsetWidth, h = selBar.offsetHeight;
@@ -1253,7 +1254,7 @@ function sbPop(kind, btn) {                              // 굵기·모양 고�
   if (!pop.hidden && pop.dataset.k === kind) { pop.hidden = true; return; }
   pop.dataset.k = kind;
   pop.innerHTML = kind === 'fs'
-    ? `<div class="fsrow1">${fsChips('data-pfs', fibSc(d), fnOf(d))}</div>`
+    ? fsMenu('data-pfs', fibSc(d), fnOf(d))
     : kind === 'w'
     ? SB_W.map(w => `<button type="button" data-pw="${w}" aria-pressed="${(d.w || 1) === w}">${lineIcon(w, '')}<span>${w}px</span></button>`).join('')
     : SB_LS.map(([k, t]) => `<button type="button" data-pls="${k}" aria-pressed="${(d.ls || '') === k}">${lineIcon(1.6, k)}<span>${t}</span></button>`).join('');
@@ -1303,12 +1304,12 @@ function fibToolMark() {
   const b = document.querySelector('.tools [data-tool=fib]'); if (!b) return;
   let m = b.querySelector('.fsmark'); if (!m) { m = document.createElement('b'); m.className = 'fsmark'; b.appendChild(m); }
   const k = lastFs(), n = lastFn();
-  m.textContent = k === 'N' ? '' : k + (n > 0 ? n : ''); m.style.background = FS_COL[k];
+  m.textContent = k === 'N' ? '' : fsOptName(k, n); m.style.background = FS_COL[k];
 }
 function fibToolPop(on) {
   if (!on) { fibPop.hidden = true; return; }
   const k0 = lastFs(), n0 = lastFn();
-  fibPop.innerHTML = `<div class="fph">그릴 피보 크기</div><div class="fsrow1">${fsChips('data-tfs', k0, n0)}</div>`;
+  fibPop.innerHTML = `<div class="fph">피보나치 되돌림</div>${fsMenu('data-tfs', k0, n0)}`;
   const r = document.querySelector('.tools [data-tool=fib]').getBoundingClientRect();
   fibPop.hidden = false;
   const h = fibPop.offsetHeight, w = fibPop.offsetWidth;
@@ -1330,9 +1331,9 @@ function othKey(d) { return d._by + ':' + d.id; }
 function othHidden(d) { return (S.show.hb || []).includes(d._by) || (S.show.ho || []).includes(othKey(d)); }
 const toggleIn = (k, v) => { const a = new Set(S.show[k] || []); a.has(v) ? a.delete(v) : a.add(v); S.show[k] = [...a]; save(); };
 function objName(d) {
-  if (d.type === 'fib') return '피보 ' + fibName(d);
+  if (d.type === 'fib') return '피보나치 · ' + fibName(d);
   if (d.type === 'hline') return (d.ray ? '수평 레이 ' : '수평선 ') + fmtP(d.p);
-  if (d.type === 'text') { const t = String(d.txt || '').split('\n')[0]; return '글자 · ' + ([...t].length > 14 ? [...t].slice(0, 14).join('') + '…' : t); }
+  if (d.type === 'text') { const t = String(d.txt || '').split('\n')[0]; return '텍스트 · ' + ([...t].length > 14 ? [...t].slice(0, 14).join('') + '…' : t); }
   return { trend:'추세선', vline:'수직선', pen:'펜', range:'범위', path:'패스' }[d.type] || d.type;
 }
 const objT = d => d.type === 'pen' || d.type === 'path' ? (d.pts || [{}])[0].t : d.a ? Math.min(d.a.t, d.b ? d.b.t : d.a.t) : d.t;
@@ -1343,8 +1344,8 @@ function objRow(d, attr, hidden, on) {
 }
 function buildTree() {
   const el = $('otree'); if (el.hidden) return;
-  let h = `<div class="oth"><b>개체 목록</b><span class="hint">눌러서 선택 · 눈은 나에게만 숨김</span><button type="button" data-oclose title="닫기">✕</button></div>`;
-  h += `<div class="ogrp">내 그림 (${drawings.length})</div>` + (drawings.length ? drawings.map((d, i) => objRow(d, `data-oi="${i}"`, !!d.hide || !fibVis(d), i === sel)).reverse().join('') : '<div class="oempty">아직 없어요</div>');
+  let h = `<div class="oth"><b>개체 트리</b><span class="hint">눌러서 선택 · 눈은 나에게만 숨김</span><button type="button" data-oclose title="닫기">✕</button></div>`;
+  h += `<div class="ogrp">내 드로잉 (${drawings.length})</div>` + (drawings.length ? drawings.map((d, i) => objRow(d, `data-oi="${i}"`, !!d.hide || !fibVis(d), i === sel)).reverse().join('') : '<div class="oempty">아직 없어요</div>');
   if (user) {
     const by = new Map(); for (const d of others) { if (!by.has(d._by)) by.set(d._by, []); by.get(d._by).push(d); }
     for (const [uid, list] of by) {
@@ -1569,7 +1570,7 @@ function openText(i, isNew) {
     <div class="frow"><span class="flab">배경</span><button type="button" class="fchip${d.bg ? '' : ' on'}" data-tbg="0">없음</button><button type="button" class="fchip${d.bg ? ' on' : ''}" data-tbg="1">상자</button></div></div>
     <p class="hint">색은 글자를 선택했을 때 뜨는 메뉴에서 바꿔요. 끌어서 옮길 수 있어요.</p>`;
   let done = false;
-  dlgOpen(isNew ? '글자 넣기' : '글자 고치기', body(), {
+  dlgOpen(isNew ? '텍스트' : '텍스트 편집', body(), {
     live: () => { d.txt = $('tTxt').value; changed(); },
     click: e => {
       const z = e.target.closest('[data-tsz]'), b = e.target.closest('[data-tbg]'); if (!z && !b) return;
@@ -1604,7 +1605,7 @@ const wSel = (id, v) => `<select id="${id}">${[1, 2, 3, 4].map(w => `<option ${w
 function indForm(d, g) {
   if (g === 'sma') return `<div class="frow"><label>기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
     <label>색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label><label>굵기 ${wSel('iSmaW', d.smaW)}</label></div>
-    <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
+    <p class="hint">기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다.</p>`;
   if (g === 'bb') return `<div class="frow"><label>기간 <input type="number" min="2" max="1000" id="iBb" value="${d.bbLen}"></label>
     <label>배수 (표준편차) <input type="number" min="0.1" max="10" step="0.1" id="iBbM" value="${d.bbMult}"></label></div>
     <div class="frow"><label>색 <input type="color" id="iBbC" value="${esc(d.bbCol)}"></label><label>굵기 ${wSel('iBbW', d.bbW)}</label>
@@ -1619,7 +1620,7 @@ function indForm(d, g) {
     <h3>선 보이기</h3><div class="dcShow">${togglesList().filter(t => DC_KEYS.includes(t[0])).map(([k, label, col]) =>
       `<label class="ck"><input type="checkbox" data-sk="${k}" ${S.show[k] ? 'checked' : ''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')}</div>
     <div class="frow"><label>배경색 기준 채널 <select id="iBg">${[0, 1, 2].map(k => `<option value="${k}" ${k === d.bg ? 'selected' : ''}>${k + 1}번 (${d.p[k]})</option>`).join('')}</select></label></div>
-    <p class="hint">기간이 길면 '불러올 봉'을 늘려야 앞부분까지 그려집니다.</p>`;
+    <p class="hint">기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다.</p>`;
 }
 // 지표마다 따로 여는 설정 창 (돈치안 / SMA / 볼린저)
 function openInd(g = 'dc') {
@@ -1692,11 +1693,11 @@ function openFib(i) {
     if (!d) return '';
     const k = fibSc(d), n = fnOf(d), fd = d.fd || '', auto = fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락', uc = d.uc;
     return `<div class="fset2">
-      <div class="frow"><span class="flab">크기</span>${FS_OPTS.map(([x, m]) => chip('data-cfs', x + m, x === k && m === n, fsOptName(x, m), `style="--fc:${FS_COL[x]}"`)).join('')}</div>
-      <div class="frow"><span class="flab">목표</span>${chip('data-cfd', '', !fd, '자동 (' + auto + ')')}${chip('data-cfd', 'up', fd === 'up', '▲ 상승')}${chip('data-cfd', 'down', fd === 'down', '▼ 하락')}</div>
-      <div class="frow"><span class="flab">색</span>${chip('data-cuc', '0', !uc && !fsUni(d), '레벨마다 다르게')}${k !== 'N' ? chip('data-cuc', 's', !uc && fsUni(d), `<i class="csw" style="background:${FS_COL[k]}"></i>${FS_NAME[k]} 색`) : ''}
-        <label class="fchip${uc ? ' on' : ''}"><i class="csw" style="background:${esc(uc || FS_COL[k])}"></i>한 색 고르기<input type="color" id="fUcv" value="${esc(uc || FS_COL[k])}"></label></div>
-      ${k !== 'N' ? `<div class="frow"><button type="button" class="fbulk" data-cbulk="1">이 색을 ${FS_NAME[k]} 피보 전부에 적용</button></div>` : ''}
+      <div class="frow"><span class="flab">구분</span>${FS_OPTS.map(([x, m]) => chip('data-cfs', x + m, x === k && m === n, `<i class="csw" style="background:${FS_COL[x]};width:8px;height:8px;border-radius:50%"></i>` + fsOptName(x, m))).join('')}</div>
+      <div class="frow"><span class="flab">방향</span>${chip('data-cfd', '', !fd, '자동 (' + auto + ')')}${chip('data-cfd', 'up', fd === 'up', '▲ 상승')}${chip('data-cfd', 'down', fd === 'down', '▼ 하락')}</div>
+      <div class="frow"><span class="flab">색</span>${chip('data-cuc', '0', !uc && !fsUni(d), '레벨별')}${k !== 'N' ? chip('data-cuc', 's', !uc && fsUni(d), `<i class="csw" style="background:${FS_COL[k]}"></i>${fsShort(k)} 공통색`) : ''}
+        <label class="fchip${uc ? ' on' : ''}"><i class="csw" style="background:${esc(uc || FS_COL[k])}"></i>단색<input type="color" id="fUcv" value="${esc(uc || FS_COL[k])}"></label></div>
+      ${k !== 'N' ? `<div class="frow"><button type="button" class="fbulk" data-cbulk="1">모든 ${fsShort(k)} 피보에 적용</button></div>` : ''}
       <input type="hidden" id="fFs" value="${k}"><input type="hidden" id="fFn" value="${n}"><input type="hidden" id="fFd" value="${fd}"></div>`;
   };
   const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd, uc:d.uc } : null;
@@ -1716,10 +1717,10 @@ function openFib(i) {
       toast(`${FS_NAME[k]} 피보를 모두 이 색으로 바꿨어요.`, true, 1);
     }
     setLastFs(fibSc(d), fnOf(d)); applyFsCol(); buildLegend(); fibToolMark(); selBarKey = '';
-    redraw(); $('dlgTitle').textContent = `피보나치 설정 · ${fibName(d)}`; return true;
+    redraw(); $('dlgTitle').textContent = `피보나치 되돌림 설정 · ${fibTag(d)}`; return true;
   };
   const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + `<div class="${d && fsUni(d) ? 'unic' : ''}">${_fibForm(F2)}</div>`;
-  dlgOpen(d ? `피보나치 설정 · ${fibName(d)}` : '새 피보나치 기본 설정', fibForm2(F), {
+  dlgOpen(d ? `피보나치 되돌림 설정 · ${fibTag(d)}` : '피보나치 되돌림 기본 설정', fibForm2(F), {
     live: read,
     click: e => {
       if (chipClick(e)) return;
@@ -1730,7 +1731,7 @@ function openFib(i) {
     ok: () => { read(); done = true; if (d) { saveDrawings(); save(); } else setFibDef(F); },
     cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
-    saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '새 피보나치 기본값으로 저장'; }, 1500); },
+    saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '기본값으로 저장'; }, 1500); },
   });
 }
 $('dSet').addEventListener('click', () => {
@@ -2213,7 +2214,7 @@ async function openShare() {
         <td><label class="ck"><input type="checkbox" data-pal="${id}" ${p.alert ? 'checked' : ''}> 받기</label></td>
         <td><label class="ck"><input type="checkbox" data-pch="${id}" ${p.chart ? 'checked' : ''}> 보기</label></td></tr>`; }).join('')}</tbody></table>`
       : '<p class="hint">아직 다른 사람이 없어요. 다른 사람이 한 번 로그인하면 여기에 나옵니다.</p>'}
-    <p class="hint">내 그림 공유: 그림을 고른 뒤 왼쪽 도구의 공유 버튼을 누르면 그 그림만 다른 사람 차트에 보여요 (보기 전용). 다시 누르면 꺼집니다.
+    <p class="hint">내 드로잉 공유: 드로잉을 선택했을 때 뜨는 메뉴의 공유 버튼을 누르면 그 그림만 다른 사람 차트에 보여요 (보기 전용). 다시 누르면 꺼집니다.
     공유한 그림에 알람을 켜 두면, 울릴 때 다른 사람 텔레그램에도 갑니다.<br>
     롱·숏·청산 신호: 위쪽 롱·숏·청산 버튼으로 보냅니다.</p>
     <h3>최근 신호</h3><div id="sgLog"><p class="hint">불러오는 중…</p></div>`, {
