@@ -1049,6 +1049,21 @@ function shapeSVG(d, i, V, preview) {
     out += handle(d.ray ? xr : (g.x + R) / 2, y, 0);
     return out;
   }
+  if (d.type === 'path') {                                      // 패스: 점을 차례로 이은 꺾은선 + 끝에 화살표
+    const P = [...(d.pts || []), ...(d.cur ? [d.cur] : [])].map(q => [V.X(q.t), V.Y(q.p)]);
+    if (P.length < 1) return out;
+    const pts = P.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    out += `<polyline points="${pts}" fill="none" stroke="${col}" ${LA(d, on, 1.6)} stroke-linejoin="round"/>`;
+    if (P.length > 1) {                                         // 화살촉
+      const [xa, ya] = P[P.length - 2], [xb, yb] = P[P.length - 1], ang = Math.atan2(yb - ya, xb - xa), L = 11 + (d.w || 1) * 2;
+      const p1 = [xb - L * Math.cos(ang - 0.45), yb - L * Math.sin(ang - 0.45)], p2 = [xb - L * Math.cos(ang + 0.45), yb - L * Math.sin(ang + 0.45)];
+      out += `<polyline points="${p1.join(',')} ${xb},${yb} ${p2.join(',')}" fill="none" stroke="${col}" stroke-width="${1.6 + ((d.w || 1) - 1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    if (!preview) out += `<polyline class="hit" data-i="${i}" points="${pts}"/>`;
+    if (on || preview) (d.pts || []).forEach((q, k) => { const x = V.X(q.t), y = V.Y(q.p);
+      out += on ? handle(x, y, 'p' + k) : `<circle cx="${x}" cy="${y}" r="4" fill="#0e1116" stroke="${col}" stroke-width="1.5"/>`; });
+    return out;
+  }
   if (d.type === 'pen') {                                       // 펜: 자유 곡선
     const pts = (d.pts || []).map(q => `${V.X(q.t).toFixed(1)},${V.Y(q.p).toFixed(1)}`).join(' ');
     out += `<polyline points="${pts}" fill="none" stroke="${col}" ${LA(d, on, 2)} stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -1118,7 +1133,7 @@ function byTag(d, V, text, other) {
   const g = V.g; let x, y;
   if (d.type === 'hline') { x = d.ray ? Math.max(g.x, V.X(d.t)) + 6 : g.x + 6; y = V.Y(d.p) - 6; }
   else if (d.type === 'vline') { x = V.X(d.t) + 4; y = g.y + 18; }
-  else if (d.type === 'pen') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
+  else if (d.type === 'pen' || d.type === 'path') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
   else { x = V.X(d.a.t); y = V.Y(d.a.p) - 8; }
   const t = (other ? '👤 ' : text.startsWith('🔒') ? '' : '⇪ ') + text, w = t.length * 7 + 10;
   return `<g class="bytag"><rect x="${x}" y="${y - 13}" width="${w}" height="16" rx="3" fill="#0e1116" fill-opacity="0.85" stroke="${esc(d.color || '#888')}"/><text x="${x + 5}" y="${y - 1}" fill="#d7dde5">${escH(t)}</text></g>`;
@@ -1179,7 +1194,7 @@ function placeSelBar(V) {
   if (key !== selBarKey) {
     selBarKey = key;
     const b = (k, t, inner) => `<button type="button" data-sb="${k}" title="${t}">${inner || SB_ICON[k] || ''}</button>`;
-    const lined = ['trend', 'hline', 'vline', 'pen'].includes(d.type), hl = d.type === 'hline';
+    const lined = ['trend', 'hline', 'vline', 'pen', 'path'].includes(d.type), hl = d.type === 'hline';
     selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
       + `<label class="sbc" title="선 색">${SB_ICON.pen}<i class="cbar"></i><input type="color" data-sb="color" value="${esc(d.type === 'fib' ? (d.uc || FS_COL[fibSc(d)]) : (d.color || drawColor))}"></label>`
       + (lined ? b('w', '선 굵기', '') + b('ls', '선 모양', '') : '')
@@ -1206,7 +1221,7 @@ function placeSelBar(V) {
   const g = V.g, ys = [], xs = [];
   if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(d.ray ? (Math.max(g.x, V.X(d.t)) + g.x + g.width) / 2 : g.x + g.width / 2); }
   else if (d.type === 'vline') { ys.push(g.y + 60); xs.push(V.X(d.t)); }
-  else if (d.type === 'pen') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
+  else if (d.type === 'pen' || d.type === 'path') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
   else if (d.type === 'text') { xs.push(V.X(d.a.t) + 30); ys.push(V.Y(d.a.p) - (d.fsz || 14) - 4); }
   else { xs.push(V.X(d.a.t), V.X(d.b.t)); ys.push(V.Y(d.a.p), V.Y(d.b.p)); }
   if (d.type === 'fib') { const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];
@@ -1264,7 +1279,8 @@ selBar.addEventListener('input', e => {
 chart.on('rendered', drawRefresh);
  
 function setTool(t) {
-  tool = t; pending = null;
+  if (pending && pending.type === 'path' && t !== 'path' && pending.pts.length > 1) { const d = pending; delete d.cur; drawings.push(d); saveDrawings(); }
+  tool = t; pending = null; pathBarShow();
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t);
   ov.classList.toggle('on', t !== 'cursor');
   changed();
@@ -1311,9 +1327,9 @@ function objName(d) {
   if (d.type === 'fib') return '피보 ' + fibName(d);
   if (d.type === 'hline') return (d.ray ? '수평 레이 ' : '수평선 ') + fmtP(d.p);
   if (d.type === 'text') { const t = String(d.txt || '').split('\n')[0]; return '글자 · ' + ([...t].length > 14 ? [...t].slice(0, 14).join('') + '…' : t); }
-  return { trend:'추세선', vline:'수직선', pen:'펜', range:'범위' }[d.type] || d.type;
+  return { trend:'추세선', vline:'수직선', pen:'펜', range:'범위', path:'패스' }[d.type] || d.type;
 }
-const objT = d => d.type === 'pen' ? (d.pts || [{}])[0].t : d.a ? Math.min(d.a.t, d.b ? d.b.t : d.a.t) : d.t;
+const objT = d => d.type === 'pen' || d.type === 'path' ? (d.pts || [{}])[0].t : d.a ? Math.min(d.a.t, d.b ? d.b.t : d.a.t) : d.t;
 function objRow(d, attr, hidden, on) {
   const col = d.type === 'fib' ? FS_COL[fibSc(d)] : (d.color || '#9aa4b2');
   const icons = (d.lock ? '🔒' : '') + (d.alert && d.alert.on ? '🔔' : '') + (d.shared ? '👥' : '');
@@ -1410,6 +1426,13 @@ ov.addEventListener('pointerdown', e => {
     return;
   }
   const pt = V.pt(x, y);
+  if (tool === 'path') {                                        // 패스: 누를 때마다 점 추가, 완료 버튼·더블클릭·Enter로 끝
+    e.preventDefault();
+    if (!pending || pending.type !== 'path') pending = { type:'path', pts:[], color:drawColor };
+    const last = pending.pts[pending.pts.length - 1];
+    if (last && e.pointerType === 'mouse' && Math.abs(V.X(last.t) - x) < 5 && Math.abs(V.Y(last.p) - y) < 5) { finishPath(); return; }  // 같은 점 다시 = 끝
+    pending.pts.push(pt); delete pending.cur; pathBarShow(); changed(); return;
+  }
   if (tool === 'text') { e.preventDefault(); drawings.push({ type:'text', a:pt, txt:'', color:drawColor, fsz:lastTextSz }); sel = drawings.length - 1; setTool('cursor'); openText(sel, true); return; }
   if (tool === 'pen') { pending = { type:'pen', pts:[pt], color:drawColor, lx:x, ly:y }; ov.setPointerCapture(e.pointerId); changed(); return; }
   if (touch && tool !== 'pen') {                                 // 터치: 누른 채 끌어서 그리기 (떼면 완성)
@@ -1441,6 +1464,7 @@ window.addEventListener('pointermove', e => {
     if (tdraw && e.pointerType === 'mouse') return;
     const V = view(); if (!V) return; const [x, y] = evXY(e), pt = V.pt(x, y);
     if (tdraw) guide = { x, y };
+    if (pending.type === 'path') { if (e.pointerType === 'mouse' && pending.pts.length) { pending.cur = pt; changed(); } return; }
     if (pending.type === 'hline') { pending.p = pt.p; if (pending.ray) pending.t = snapT(pt.t); } else if (pending.type === 'vline') pending.t = snapT(pt.t); else pending.b = pt;
     changed(); return;
   }
@@ -1453,6 +1477,7 @@ window.addEventListener('pointermove', e => {
   else if (d.type === 'vline') d.t = snapT(idxToT(tToIdx(o.t) + di));
   else if (d.type === 'pen') d.pts = o.pts.map(mv);
   else if (d.type === 'text') d.a = mv(o.a);
+  else if (d.type === 'path') { if (dragD.h && dragD.h[0] === 'p') { const k = +dragD.h.slice(1); d.pts = o.pts.slice(); d.pts[k] = V.pt(x, y); } else d.pts = o.pts.map(mv); }
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
   else { d.a = mv(o.a); d.b = mv(o.b); }
@@ -1486,6 +1511,7 @@ $('chart').addEventListener('pointerdown', () => { if (sel >= 0 && tool === 'cur
 document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
+  if ((e.key === 'Enter' || e.key === 'Escape') && pending && pending.type === 'path') { e.preventDefault(); finishPath(); return; }
   if (e.key === 'Escape') { if (pickMode) { endPick(null); return; } sel = -1; setTool('cursor'); }
 });
  
@@ -1503,6 +1529,27 @@ function openFsCol() {
     live: read, ok: () => { read(); save(); },
     cancel: () => { const o = JSON.parse(old); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); fibToolMark(); selBarKey = ''; changed(); },
     reset: () => { $('fscL').value = FS_DEF.L; $('fscM').value = FS_DEF.M; $('fscS').value = FS_DEF.S; $('fsuOn').checked = true; read(); } });
+}
+// 패스 마무리 + 안내 막대 (폰은 '완료' 버튼으로 끝)
+$('pathBar').addEventListener('pointerdown', e => e.stopPropagation());
+$('pathBar').addEventListener('click', e => {
+  if (e.target.closest('[data-pdone]')) finishPath();
+  else if (e.target.closest('[data-pcan]')) { pending = null; setTool('cursor'); changed(); }
+});
+ov.addEventListener('dblclick', () => { if (pending && pending.type === 'path') { pending.pts.pop(); finishPath(); } });   // 더블클릭: 두 번째 클릭으로 생긴 점은 빼고 끝
+function finishPath() {
+  const d = pending; if (!d || d.type !== 'path') return;
+  delete d.cur; pending = null;
+  if (d.pts.length > 1) { drawings.push(d); sel = drawings.length - 1; saveDrawings(); }
+  setTool('cursor');
+}
+function pathBarShow() {
+  const b = $('pathBar'); if (!b) return;
+  const on = tool === 'path';
+  b.hidden = !on; if (!on) return;
+  const n = pending && pending.type === 'path' ? pending.pts.length : 0;
+  b.querySelector('span').textContent = n ? `점 ${n}개 · 계속 찍거나 완료를 누르세요` : '패스: 점을 차례로 찍으세요';
+  b.querySelector('[data-pdone]').disabled = n < 2;
 }
 // 글자 넣기·고치기
 let lastTextSz = 14;

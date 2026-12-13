@@ -379,3 +379,9 @@ body.touch #otree .orow{min-height:40px}
 body.touch .fchip{height:36px}
 .tools button[hidden]{display:none}
 #draw text.dtext{font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:600}
+.pathBar{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:5;background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.45);font-size:13px;white-space:nowrap}
+.pathBar[hidden]{display:none}
+.pathBar button{background:none;border:1px solid var(--line);border-radius:6px;color:inherit;padding:5px 10px;cursor:pointer}
+.pathBar [data-pdone]{border-color:var(--accent);color:var(--accent)}
+.pathBar button:disabled{opacity:.4}
+@media(max-width:600px){.pathBar{top:auto;bottom:70px}}
