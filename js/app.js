@@ -1023,6 +1023,15 @@ function shapeSVG(d, i, V, preview) {
   const handle = (x, y, h) => !on ? '' : touchUI
     ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="9" stroke="${col}"/><circle class="h hbig" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="22"/>`
     : `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>`;
+  if (d.type === 'text') {                                      // 글자: 찍은 시각·가격에 붙어 다님
+    const x = V.X(d.a.t), y = V.Y(d.a.p), fz = d.fsz || 14, lines = String(d.txt || '').split('\n');
+    const w = Math.max(...lines.map(l => [...l].reduce((m, ch) => m + (ch.charCodeAt(0) > 255 ? fz : fz * 0.6), 0))) + 12, h = lines.length * fz * 1.3 + 8;
+    if (d.bg) out += `<rect x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}" rx="4" fill="${col}" fill-opacity="0.18" stroke="${col}" stroke-opacity="0.6"/>`;
+    if (on) out += `<rect x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}" rx="4" fill="none" stroke="${col}" stroke-dasharray="3 3"/>`;
+    out += `<text class="dtext" x="${x}" y="${y}" fill="${col}" style="font-size:${fz}px">${lines.map((l, k) => `<tspan x="${x}" dy="${k ? fz * 1.3 : 0}">${escH(l) || ' '}</tspan>`).join('')}</text>`;
+    if (!preview) out += `<rect class="hitfill" data-i="${i}" x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}"/>`;
+    return out;
+  }
   if (d.type === 'vline') {                                     // 수직선: 시간 표시 (미래 빈 곳에도)
     const x = V.X(d.t), B = g.y + g.height;
     out += `<line x1="${x}" y1="${g.y}" x2="${x}" y2="${B}" stroke="${col}" ${LA(d, on, 1.3)}/>`;
@@ -1176,7 +1185,7 @@ function placeSelBar(V) {
       + (lined ? b('w', '선 굵기', '') + b('ls', '선 모양', '') : '')
       + `<span class="sep"></span>`
       + (d.type === 'fib' ? b('fs', '피보 크기 (L·M·S)', '') : '')
-      + (d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
+      + (d.type === 'text' ? b('set', '글자 고치기') : d.type === 'fib' ? b('set', '피보나치 설정') : hl || d.type === 'trend' ? b('alert', hl ? (d.ray ? '수평 레이 설정 (가격·알람)' : '수평선 설정 (가격·알람)') : '추세선 알람', SB_ICON[hl ? 'set' : 'alert']) : '')
       + (d.type === 'fib' ? b('alert', '알람') : '')
       + b('share', '공유 켜기/끄기') + b('lock', '잠금 (지우기·옮기기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '')
       + '<div class="sbpop" hidden></div>';
@@ -1198,6 +1207,7 @@ function placeSelBar(V) {
   if (d.type === 'hline') { ys.push(V.Y(d.p)); xs.push(d.ray ? (Math.max(g.x, V.X(d.t)) + g.x + g.width) / 2 : g.x + g.width / 2); }
   else if (d.type === 'vline') { ys.push(g.y + 60); xs.push(V.X(d.t)); }
   else if (d.type === 'pen') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
+  else if (d.type === 'text') { xs.push(V.X(d.a.t) + 30); ys.push(V.Y(d.a.p) - (d.fsz || 14) - 4); }
   else { xs.push(V.X(d.a.t), V.X(d.b.t)); ys.push(V.Y(d.a.p), V.Y(d.b.p)); }
   if (d.type === 'fib') { const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];
     for (const l of F.levels) if (l.on && isFinite(l.v)) ys.push(V.Y(B.p + (A.p - B.p) * l.v)); }
@@ -1231,7 +1241,7 @@ function sbPop(kind, btn) {                              // 굵기·모양 고�
 selBar.addEventListener('click', e => {
   const k = e.target.closest('[data-sb]'); if (!k || sel < 0) return;
   const i = sel;
-  if (k.dataset.sb === 'set') openFib(i);
+  if (k.dataset.sb === 'set') { if (drawings[i].type === 'text') openText(i); else openFib(i); }
   else if (k.dataset.sb === 'alert') openAlert(i);
   else if (k.dataset.sb === 'del') deleteSel();
   else if (k.dataset.sb === 'share') toggleShare();
@@ -1300,6 +1310,7 @@ const toggleIn = (k, v) => { const a = new Set(S.show[k] || []); a.has(v) ? a.de
 function objName(d) {
   if (d.type === 'fib') return '피보 ' + fibName(d);
   if (d.type === 'hline') return (d.ray ? '수평 레이 ' : '수평선 ') + fmtP(d.p);
+  if (d.type === 'text') { const t = String(d.txt || '').split('\n')[0]; return '글자 · ' + ([...t].length > 14 ? [...t].slice(0, 14).join('') + '…' : t); }
   return { trend:'추세선', vline:'수직선', pen:'펜', range:'범위' }[d.type] || d.type;
 }
 const objT = d => d.type === 'pen' ? (d.pts || [{}])[0].t : d.a ? Math.min(d.a.t, d.b ? d.b.t : d.a.t) : d.t;
@@ -1389,7 +1400,7 @@ ov.addEventListener('pointerdown', e => {
     if (!target) return;
     const i = +target.dataset.i, d = drawings[i]; if (!d) return;
     const now = Date.now();
-    if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else openAlert(i); return; }
+    if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else if (d.type === 'text') openText(i); else openAlert(i); return; }
     lastDown = { i, t:now };
     sel = i; $('dColor').value = d.color || drawColor;
     if (d.lock) { e.preventDefault(); e.stopPropagation(); changed(); return; }   // 잠긴 그림: 고르기만 (옮기기 막음)
@@ -1399,6 +1410,7 @@ ov.addEventListener('pointerdown', e => {
     return;
   }
   const pt = V.pt(x, y);
+  if (tool === 'text') { e.preventDefault(); drawings.push({ type:'text', a:pt, txt:'', color:drawColor, fsz:lastTextSz }); sel = drawings.length - 1; setTool('cursor'); openText(sel, true); return; }
   if (tool === 'pen') { pending = { type:'pen', pts:[pt], color:drawColor, lx:x, ly:y }; ov.setPointerCapture(e.pointerId); changed(); return; }
   if (touch && tool !== 'pen') {                                 // 터치: 누른 채 끌어서 그리기 (떼면 완성)
     e.preventDefault();
@@ -1440,6 +1452,7 @@ window.addEventListener('pointermove', e => {
   if (d.type === 'hline') { d.p = o.p + dp; if (d.ray) d.t = snapT(idxToT(tToIdx(o.t) + di)); }
   else if (d.type === 'vline') d.t = snapT(idxToT(tToIdx(o.t) + di));
   else if (d.type === 'pen') d.pts = o.pts.map(mv);
+  else if (d.type === 'text') d.a = mv(o.a);
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
   else { d.a = mv(o.a); d.b = mv(o.b); }
@@ -1490,6 +1503,32 @@ function openFsCol() {
     live: read, ok: () => { read(); save(); },
     cancel: () => { const o = JSON.parse(old); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); fibToolMark(); selBarKey = ''; changed(); },
     reset: () => { $('fscL').value = FS_DEF.L; $('fscM').value = FS_DEF.M; $('fscS').value = FS_DEF.S; $('fsuOn').checked = true; read(); } });
+}
+// 글자 넣기·고치기
+let lastTextSz = 14;
+try { lastTextSz = +localStorage.getItem('okxtsz') || 14; } catch {}
+function openText(i, isNew) {
+  const d = drawings[i]; if (!d) return;
+  const old = { txt:d.txt, fsz:d.fsz, bg:d.bg };
+  const SZ = [[12, '작게'], [14, '보통'], [18, '크게'], [24, '아주 크게']];
+  const body = () => `<textarea id="tTxt" rows="3" placeholder="예: Large 파동 시작" style="width:100%;font-size:16px">${escH(d.txt || '')}</textarea>
+    <div class="fset2" style="margin-top:10px"><div class="frow"><span class="flab">크기</span>${SZ.map(([z, t]) => `<button type="button" class="fchip${(d.fsz || 14) === z ? ' on' : ''}" data-tsz="${z}">${t}</button>`).join('')}</div>
+    <div class="frow"><span class="flab">배경</span><button type="button" class="fchip${d.bg ? '' : ' on'}" data-tbg="0">없음</button><button type="button" class="fchip${d.bg ? ' on' : ''}" data-tbg="1">상자</button></div></div>
+    <p class="hint">색은 글자를 선택했을 때 뜨는 메뉴에서 바꿔요. 끌어서 옮길 수 있어요.</p>`;
+  let done = false;
+  dlgOpen(isNew ? '글자 넣기' : '글자 고치기', body(), {
+    live: () => { d.txt = $('tTxt').value; changed(); },
+    click: e => {
+      const z = e.target.closest('[data-tsz]'), b = e.target.closest('[data-tbg]'); if (!z && !b) return;
+      d.txt = $('tTxt').value;
+      if (z) { d.fsz = +z.dataset.tsz; lastTextSz = d.fsz; try { localStorage.setItem('okxtsz', d.fsz); } catch {} }
+      if (b) { if (b.dataset.tbg === '1') d.bg = true; else delete d.bg; }
+      $('dlgBody').innerHTML = body(); changed();
+    },
+    ok: () => { done = true; d.txt = $('tTxt').value.trim(); if (!d.txt) { const k = drawings.indexOf(d); if (k >= 0) drawings.splice(k, 1); sel = -1; } saveDrawings(); changed(); },
+    cancel: () => { if (done) return; if (isNew) { const k = drawings.indexOf(d); if (k >= 0) drawings.splice(k, 1); sel = -1; } else Object.assign(d, old); if (!d.bg) delete d.bg; changed(); },
+  });
+  setTimeout(() => { const t = $('tTxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 50);
 }
 function dlgOpen(title, html, h) {
   $('dlgTitle').textContent = title; $('dlgBody').innerHTML = html; dlgH = h;

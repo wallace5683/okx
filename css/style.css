@@ -378,3 +378,4 @@ body.touch #otree .orow{min-height:40px}
 .unic .fibt th:nth-child(3),.unic .fibt td:nth-child(3){display:none}
 body.touch .fchip{height:36px}
 .tools button[hidden]{display:none}
+#draw text.dtext{font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-weight:600}
