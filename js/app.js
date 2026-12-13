@@ -1119,10 +1119,12 @@ function shapeSVG(d, i, V, preview) {
       const pv = price(l.v), y = V.Y(pv), c = esc(fsUni(d) ? fibUC(d) : l.c);
       out += `<line x1="${L}" y1="${y}" x2="${Rr}" y2="${y}" stroke="${c}" stroke-width="1"/>`;
       const txt = (F.label ? String(l.v) : '') + (F.price ? (F.label ? ' (' + fmtP(pv) + ')' : fmtP(pv)) : '');
-      if (txt) out += F.extL ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`
-                             : `<text x="${L0 - 4}" y="${y + 4}" fill="${c}" text-anchor="end">${txt}</text>`;
+      if (txt) out += F.lpos === 'R'                         // 라벨 오른쪽
+        ? (F.extR ? `<text x="${R - 4}" y="${y - 3}" fill="${c}" text-anchor="end">${txt}</text>` : `<text x="${Rr + 4}" y="${y + 4}" fill="${c}">${txt}</text>`)
+        : F.extL ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`
+                 : `<text x="${L0 - 4}" y="${y + 4}" fill="${c}" text-anchor="end">${txt}</text>`;
       if (!preview) out += `<line class="hit" data-i="${i}" x1="${L}" y1="${y}" x2="${Rr}" y2="${y}"/>`;
-      if (alv.includes(l.v)) out += bellSVG(Rr - 22, y - 18, c);
+      if (alv.includes(l.v)) out += bellSVG(F.lpos === 'R' && F.extR ? L + 4 : Rr - 22, y - 18, c);
     }
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/>`;
     {                                                        // 크기·방향 이름표 (예: M-2 하락 목표)
@@ -1664,7 +1666,8 @@ function fibForm(F) {
       <td><button type="button" class="del" data-del="${r}" title="레벨 지우기">✕</button></td></tr>`).join('')
     + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
     <div class="frow wrap">${ck('fPrice', F.price, '가격 표시')}${ck('fLabel', F.label, '레벨 표시')}${ck('fFill', F.fill, '배경 채우기')}
-    ${ck('fExtL', F.extL, '왼쪽으로 연장')}${ck('fExtR', F.extR, '오른쪽으로 연장')}${ck('fRev', F.rev, '뒤집기 (0과 1 바꾸기)')}</div>`;
+    ${ck('fExtL', F.extL, '왼쪽으로 연장')}${ck('fExtR', F.extR, '오른쪽으로 연장')}${ck('fRev', F.rev, '뒤집기 (0과 1 바꾸기)')}</div>
+    <div class="frow"><label>라벨 위치 <select id="fLpos"><option value="">왼쪽</option><option value="R" ${F.lpos === 'R' ? 'selected' : ''}>오른쪽</option></select></label></div>`;
 }
 function openFib(i) {
   const d = i == null ? null : drawings[i];
@@ -1676,6 +1679,7 @@ function openFib(i) {
       return { on:on.checked, v:num(v.value, 0), c:c.value };
     });
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
+    if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
     readFs();
     const ucv = $('fUcv'); if (d && ucv && ucv.value !== ucv.defaultValue) { d.uc = ucv.value; ucv.defaultValue = ucv.value; const lb = ucv.closest('label'); lb.classList.add('on'); lb.querySelector('.csw').style.background = ucv.value; for (const x of $('dlgBody').querySelectorAll('[data-cuc]')) x.classList.remove('on'); $('dlgBody').querySelector('.dt.fibt').closest('div').classList.add('unic'); }
     if (d) { d.fib = F; changed(); }
