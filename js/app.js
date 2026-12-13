@@ -38,7 +38,7 @@ const IND_DEF = {
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:2000, barsV:2, rulerAhead:80, ind:IND_DEF,
-  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0,xpc:1,xmb:0,fL:1,fM:1,fS:1} };
+  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0,xpc:1,xmb:0,fN:1,fL:1,fM:1,fS:1} };
 const BAR_OPTS = [1000, 2000, 3000, 5000];    // 불러올 봉 선택지 (기본 2000)
 // 기본을 3000 → 2000으로 바꿈: 예전 기본값(3000)을 그대로 쓰던 저장값은 2000으로
 const barsMig = (b, raw) => raw && raw.barsV !== 2 && (+b === 3000 || !b) ? 2000 : (BAR_OPTS.includes(+b) ? +b : 2000);
@@ -53,7 +53,8 @@ const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
 const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
-const FS_COL = { L:'#ffca28', M:'#26c6da', S:'#f06292' }, FS_NAME = { L:'라지', M:'미디엄', S:'스몰' };
+const FS_COL = { N:'#9aa4b2', L:'#ffca28', M:'#26c6da', S:'#f06292' }, FS_NAME = { N:'일반', L:'라지', M:'미디엄', S:'스몰' };
+const FS_KEYS = ['N', 'L', 'M', 'S'], fsShort = k => k === 'N' ? '일반' : k;
 const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
   ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol]]; };
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
@@ -193,7 +194,7 @@ function buildLegend() {
   el.innerHTML = (open ? GROUPS().map(([k, label, col]) => `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
       <span class="sw" style="background:${col}"></span><span class="nm">${label}</span>
       <button type="button" data-eye="${k}" title="${S.show[k] ? '숨기기' : '보이기'}">${EYE(S.show[k])}</button><button type="button" data-set="${k}" title="설정">⚙</button></div>`).join('') : '')
-    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${['L', 'M', 'S'].map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${k}</button>`).join('')}</div>` : '')
+    + (open ? `<div class="lg fibrow"><span class="nm">FIB</span>${FS_KEYS.map(k => `<button type="button" class="fsc${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 피보 보이기/숨기기" style="--fc:${FS_COL[k]}">${fsShort(k)}</button>`).join('')}</div>` : '')
     + `<button type="button" class="fold" data-fold="1" title="${open ? '지표 목록 접기' : '지표 목록 펼치기'}">${open ? '˄' : '지표 ˅'}</button>`;
 }
 $('legend').addEventListener('pointerdown', e => e.stopPropagation());
@@ -899,7 +900,7 @@ function fibTemplate() {
   return structuredClone(FIB_BASE);
 }
 function setFibDef(F) { try { localStorage.setItem('okxfibdef', JSON.stringify(F)); } catch {} cloudSaveSettings(); }
-const lastFs = () => { try { const v = localStorage.getItem('okxfs'); return FS_COL[v] ? v : 'M'; } catch { return 'M'; } };
+const lastFs = () => { try { const v = localStorage.getItem('okxfs'); return FS_COL[v] ? v : 'N'; } catch { return 'N'; } };
 const fibOf = d => d.fib || (d.fib = fibTemplate());
 const ov = $('draw');
 // 터치(모바일): 그리는 중 안내선, 선택한 그림 위 작은 메뉴
@@ -985,8 +986,8 @@ function durText(ms) {
 // 알람이 켜진 선 옆에 작은 종 표시
 const bellSVG = (x, y, col) => `<g transform="translate(${x},${y})"><rect width="16" height="16" rx="4" fill="#0e1116" stroke="${col}"/><path d="M8 3.5c-2 0-3 1.4-3 3.2V9l-1 1.6h8L11 9V6.7c0-1.8-1-3.2-3-3.2zM6.8 12a1.2 1.2 0 0 0 2.4 0" fill="none" stroke="#ffd54f" stroke-width="1.2"/></g>`;
 // 피보나치 크기: L(라지·장기 큰 파동) / M(미디엄·지금 파동의 목표) / S(스몰·그 안의 반등/반락), 번호(M-2 등)와 목표 방향
-const fibSc = d => FS_COL[d.fs] ? d.fs : 'M';
-const fibTag = d => fibSc(d) + (d.fn > 1 ? '-' + d.fn : '');
+const fibSc = d => FS_COL[d.fs] ? d.fs : 'N';                 // 크기를 안 정한 피보 = 일반
+const fibTag = d => fsShort(fibSc(d)) + (d.fn > 1 ? '-' + d.fn : '');
 function fibDir(d) {                     // 1 너머 확장 레벨(1.618 …)이 가는 쪽 = 목표 방향 (직접 정했으면 그것)
   if (d.fd === 'up' || d.fd === 'down') return d.fd;
   const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b]; return A.p >= B.p ? 'up' : 'down';
@@ -1086,7 +1087,7 @@ function shapeSVG(d, i, V, preview) {
     {                                                        // 크기·방향 이름표 (예: M-2 하락 목표)
       const fc = FS_COL[fibSc(d)], up = fibDir(d) === 'up', dp = preview && i === -1 ? null : fibDepth(d);
       const txt = `${fibTag(d)} ${up ? '▲ 상승 목표' : '▼ 하락 목표'}` + (dp ? ` · 지금 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최고 ${dp.max.toFixed(3)}` : '') : '');
-      const tx = Math.max(g.x + 2, Math.min(x1, x2)), ty = Math.min(y1, y2) - 8, tw = txt.length * 7.2 + 12;
+      const tx = Math.max(g.x + 2, Math.min(x1, x2)), ty = Math.min(y1, y2) - 8, tw = [...txt].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.8), 12);
       out += `<g class="ftag"><rect x="${tx}" y="${ty - 14}" width="${tw}" height="18" rx="4" fill="${fc}" fill-opacity="0.92"/><text x="${tx + 6}" y="${ty - 1}" fill="#0e1116">${txt}</text></g>`;
     }
     if (!preview) out += `<line class="hit" data-i="${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
@@ -1177,7 +1178,7 @@ function placeSelBar(V) {
   const dlb = selBar.querySelector('[data-sb=del]'); if (dlb) dlb.classList.toggle('dim', !!d.lock);
   const cb = selBar.querySelector('.cbar'); if (cb) cb.style.background = esc(d.color || drawColor);
   const wb = selBar.querySelector('[data-sb=w]'); if (wb) wb.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 6h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 18.5h16" stroke-width="3.2"/></svg>' + `<span>${d.w || 1}px</span>`;
-  const fsb = selBar.querySelector('[data-sb=fs]'); if (fsb) fsb.innerHTML = `<b class="fsb" style="--fc:${FS_COL[fibSc(d)]}">${fibTag(d)} ${fibDir(d) === 'up' ? '▲' : '▼'}</b>`;
+  const fsb = selBar.querySelector('[data-sb=fs]'); if (fsb) fsb.innerHTML = `<b class="fsb" style="--fc:${FS_COL[fibSc(d)]}">${fibTag(d)} ${fibDir(d) === 'up' ? '▲' : '▼'}</b><span class="fsl">크기 ▾</span>`;
   const lb = selBar.querySelector('[data-sb=ls]'); if (lb) lb.innerHTML = lineIcon(1.6, d.ls || '');
   if (sbPin) {                                          // 옮겨 둔 자리
     const W = ov.clientWidth, H = ov.clientHeight, w = selBar.offsetWidth, h = selBar.offsetHeight;
@@ -1212,7 +1213,7 @@ function sbPop(kind, btn) {                              // 굵기·모양 고�
   if (!pop.hidden && pop.dataset.k === kind) { pop.hidden = true; return; }
   pop.dataset.k = kind;
   pop.innerHTML = kind === 'fs'
-    ? ['L', 'M', 'S'].flatMap(k => [1, 2, 3].map(n => `<button type="button" data-pfs="${k}${n}" aria-pressed="${fibSc(d) === k && (d.fn || 1) === n}"><b class="fsb" style="--fc:${FS_COL[k]}">${k}${n > 1 ? '-' + n : ''}</b><span>${n === 1 ? FS_NAME[k] : ''}</span></button>`)).join('')
+    ? `<div class="fsgrid">${FS_KEYS.map(k => `<span class="fsnm">${FS_NAME[k]}</span>` + [1, 2, 3].map(n => `<button type="button" data-pfs="${k}${n}" aria-pressed="${fibSc(d) === k && (d.fn || 1) === n}"><b class="fsb" style="--fc:${FS_COL[k]}">${fsShort(k)}${n > 1 ? '-' + n : ''}</b></button>`).join('')).join('')}</div>`
     : kind === 'w'
     ? SB_W.map(w => `<button type="button" data-pw="${w}" aria-pressed="${(d.w || 1) === w}">${lineIcon(w, '')}<span>${w}px</span></button>`).join('')
     : SB_LS.map(([k, t]) => `<button type="button" data-pls="${k}" aria-pressed="${(d.ls || '') === k}">${lineIcon(1.6, k)}<span>${t}</span></button>`).join('');
@@ -1477,10 +1478,10 @@ function openFib(i) {
   };
   const redraw = () => { $('dlgBody').innerHTML = fibForm2(F); if (d) { d.fib = F; changed(); } };
   let done = false;
-  const fsRow = () => !d ? '' : `<div class="frow fsrow"><label>크기 <select id="fFs">${['L', 'M', 'S'].map(k => `<option value="${k}" ${fibSc(d) === k ? 'selected' : ''}>${k} · ${FS_NAME[k]}</option>`).join('')}</select></label>
+  const fsRow = () => !d ? '' : `<div class="frow fsrow"><label>크기 <select id="fFs">${FS_KEYS.map(k => `<option value="${k}" ${fibSc(d) === k ? 'selected' : ''}>${k === 'N' ? '일반' : k + ' · ' + FS_NAME[k]}</option>`).join('')}</select></label>
       <label>번호 <select id="fFn">${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${(d.fn || 1) === n ? 'selected' : ''}>${n === 1 ? '없음' : '-' + n}</option>`).join('')}</select></label>
       <label>목표 <select id="fFd"><option value="">자동 (${fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락'})</option><option value="up" ${d.fd === 'up' ? 'selected' : ''}>▲ 상승 목표</option><option value="down" ${d.fd === 'down' ? 'selected' : ''}>▼ 하락 목표</option></select></label></div>
-    <p class="hint" style="margin:4px 0 10px">L 라지 = 장기 큰 파동, M 미디엄 = 지금 파동의 목표, S 스몰 = 그 안의 반등·반락. 크기별로 차트 왼쪽 위 FIB에서 보이기/숨기기.</p>`;
+    <p class="hint" style="margin:4px 0 10px">일반 = 크기 구분 없음, L 라지 = 장기 큰 파동, M 미디엄 = 지금 파동의 목표, S 스몰 = 그 안의 반등·반락. 크기별로 차트 왼쪽 위 FIB에서 보이기/숨기기.</p>`;
   const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd } : null;
   const readFs = () => { if (!d || !$('fFs')) return; d.fs = $('fFs').value; const n = +$('fFn').value; if (n > 1) d.fn = n; else delete d.fn; const v = $('fFd').value; if (v) d.fd = v; else delete d.fd; try { localStorage.setItem('okxfs', d.fs); } catch {} };
   const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + _fibForm(F2);
