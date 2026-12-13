@@ -33,7 +33,6 @@ const IND_DEF = {
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645',
   smaW:2, bbLen:40, bbMult:2, bbV:2, bbCol:'#B388FF', bbW:1, bbFill:1,          // 볼린저밴드 (기간, 표준편차 배수, 색)
-  tlPiv:5, tlLook:300, tlMin:2, tlUp:'#26A69A', tlDn:'#EF5350', tlW:2,          // 자동 추세선 (빅토리아 듀크식: 스윙 고점·저점을 자르지 않는 가장 가파른 선)
 };
  
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
@@ -54,14 +53,14 @@ try {
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
-const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정', tl:'자동 추세선 설정' };
+const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
 const FS_DEF = { N:'#9aa4b2', L:'#ffca28', M:'#ab47bc', S:'#4caf50' }, FS_COL = { ...FS_DEF }, FS_NAME = { N:'일반', L:'라지', M:'미디엄', S:'스몰' };
 function applyFsCol() { const o = (S.show && S.show.fsc) || {}; for (const k of ['L', 'M', 'S']) FS_COL[k] = /^#[0-9a-f]{6}$/i.test(o[k] || '') ? o[k] : FS_DEF[k]; }
 const fsUni = d => !!d.uc || (S.show.fsu === 1 && fibSc(d) !== 'N');   // 피보 한 색: 직접 고른 색(d.uc) 또는 크기 색
 const fibUC = d => d.uc || FS_COL[fibSc(d)];
 const FS_KEYS = ['N', 'L', 'M', 'S'], fsShort = k => k === 'N' ? '일반' : k;
 const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
-  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol], ['tl', `자동추세선 ${d.tlPiv}·${d.tlLook}`, d.tlDn]]; };
+  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol]]; };
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
@@ -394,37 +393,6 @@ function donchian(p) {
   }
   return [hh, ll];
 }
-// 자동 추세선 (빅토리아 듀크 / Tori Trades 방식)
-// 하락선: 최근 구간의 가장 높은 스윙 고점에서 시작해, 그 뒤 스윙 고점을 하나도 자르지 않게 이은 선들 중 가장 최근(가장 가파른) 선.
-// 상승선: 가장 낮은 스윙 저점에서 같은 방법. 두 점 이상 닿아야 그림. 종가가 선을 넘으면 '돌파'로 표시.
-function autoTL() {
-  const d = I(), n = candles.length, P = Math.max(2, d.tlPiv | 0), L = Math.max(30, d.tlLook | 0), tol = 0.0012;
-  const from = Math.max(P, n - L), out = [];
-  for (const dn of [true, false]) {
-    const v = i => dn ? candles[i].h : candles[i].l, better = (a, b) => dn ? a > b : a < b;
-    const piv = [];
-    for (let i = from; i < n - P; i++) {
-      let ok = true; for (let k = i - P; k <= i + P && ok; k++) if (k !== i && k >= 0 && (dn ? candles[k].h > v(i) || (k < i && candles[k].h === v(i)) : candles[k].l < v(i) || (k < i && candles[k].l === v(i)))) ok = false;
-      if (ok) piv.push(i);
-    }
-    if (piv.length < 2) continue;
-    let a = piv[0]; for (const i of piv) if (better(v(i), v(a)) || v(i) === v(a)) a = i;   // 가장 높은 고점 / 낮은 저점 (같으면 최근)
-    let seg = null, cur = a;
-    for (;;) {
-      let best = null, bs = 0;
-      for (const j of piv) if (j > cur) { const sl = (v(j) - v(cur)) / (j - cur); if (best == null || (dn ? sl > bs : sl < bs)) { best = j; bs = sl; } }
-      if (best == null || (dn ? bs >= 0 : bs <= 0)) break;            // 하락선은 내려가고, 상승선은 올라가야
-      seg = [cur, best, bs]; cur = best;
-    }
-    if (!seg) continue;
-    const [i0, i1, sl] = seg, at = i => v(i0) + sl * (i - i0);
-    const touches = piv.filter(j => j >= i0 && Math.abs(v(j) - at(j)) <= Math.abs(at(j)) * tol).length;
-    if (touches < (d.tlMin || 2)) continue;
-    let brk = -1; for (let i = i1 + 1; i < n; i++) if (dn ? candles[i].c > at(i) : candles[i].c < at(i)) { brk = i; break; }
-    out.push({ dn, i0, i1, at, touches, brk });
-  }
-  return out;
-}
 function sma(len) {
   const n = candles.length, out = new Array(n).fill(null);
   let s = 0;
@@ -547,15 +515,6 @@ function render() {
     line('BB상단', bb[1], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
     line('BB하단', bb[2], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
     line('SMA', s200, d.smaCol, d.smaW || 2, sh.sma, { step:false }),
-    ...(sh.tl ? autoTL() : []).map(t => {
-      const col = t.dn ? d.tlDn : d.tlUp, data = new Array(total).fill(null);
-      for (let i = t.i0, e = Math.min(total - 1, n + 24); i <= e; i++) data[i] = +t.at(i).toFixed(8);   // 오른쪽 빈 곳으로 조금만 연장
-      return line(t.dn ? '하락 추세선' : '상승 추세선', data, col, d.tlW || 2, true, { step:false, silent:true, tooltip:{ show:false }, z:3,
-        lineStyle:{ color:col, width:d.tlW || 2, type: t.brk >= 0 ? 'dashed' : 'solid', opacity: t.brk >= 0 ? 0.6 : 0.95 },
-        endLabel:{ show:true, color:col, fontSize:11, formatter: () => `${t.dn ? '하락선' : '상승선'} ${t.touches}터치${t.brk >= 0 ? ' · 돌파' : ''}` },
-        markPoint: t.brk >= 0 ? { symbol:'triangle', symbolSize:9, symbolRotate: t.dn ? 0 : 180, itemStyle:{ color:col }, label:{ show:false }, silent:true,
-          data:[{ coord:[t.brk, t.dn ? candles[t.brk].l : candles[t.brk].h], symbolOffset:[0, t.dn ? 10 : -10] }] } : undefined });
-    }),
     line('HH1', hh1, d.up[0], d.w[0], dcOn && sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], dcOn && sh.ll1),
     line('HH2', hh2, d.up[1], d.w[1], dcOn && sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], dcOn && sh.ll2),
     line('HH3', hh3, d.up[2], d.w[2], dcOn && sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], dcOn && sh.ll3),
@@ -1639,11 +1598,6 @@ const num = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
 // 지표 설정: 채널 기간·색·굵기, 배경 기준 채널, SMA
 const wSel = (id, v) => `<select id="${id}">${[1, 2, 3, 4].map(w => `<option ${w === v ? 'selected' : ''}>${w}</option>`).join('')}</select>`;
 function indForm(d, g) {
-  if (g === 'tl') return `<div class="frow"><label>스윙 강도 (양쪽 봉 수) <input type="number" min="2" max="30" id="iTlP" value="${d.tlPiv}"></label>
-    <label>살펴볼 봉 수 <input type="number" min="50" max="3000" step="10" id="iTlL" value="${d.tlLook}"></label>
-    <label>최소 터치 <select id="iTlM">${[2, 3].map(k => `<option ${k === (d.tlMin || 2) ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
-    <div class="frow"><label>하락선 색 <input type="color" id="iTlD" value="${esc(d.tlDn)}"></label><label>상승선 색 <input type="color" id="iTlU" value="${esc(d.tlUp)}"></label><label>굵기 ${wSel('iTlW', d.tlW)}</label></div>
-    <p class="hint">빅토리아 듀크(Tori Trades) 방식: 하락선은 살펴볼 구간의 가장 높은 스윙 고점에서, 상승선은 가장 낮은 스윙 저점에서 시작해 스윙 점을 하나도 자르지 않는 가장 최근·가장 가파른 선을 그립니다. 봉이 마감하며 선을 넘으면 점선과 ▲▼ 표시로 바뀝니다. 차트 시간봉 기준으로 계산하고, 새 봉이 나오면 다시 그립니다.</p>`;
   if (g === 'sma') return `<div class="frow"><label>기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
     <label>색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label><label>굵기 ${wSel('iSmaW', d.smaW)}</label></div>
     <p class="hint">기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다.</p>`;
@@ -1675,10 +1629,6 @@ function openInd(g = 'dc') {
       }
       d.bg = +$('iBg').value;
       for (const c of $('dlgBody').querySelectorAll('[data-sk]')) S.show[c.dataset.sk] = c.checked ? 1 : 0;
-    } else if (g === 'tl') {
-      d.tlPiv = Math.min(30, Math.max(2, Math.round(num($('iTlP').value, d.tlPiv))));
-      d.tlLook = Math.min(3000, Math.max(50, Math.round(num($('iTlL').value, d.tlLook))));
-      d.tlMin = +$('iTlM').value; d.tlDn = $('iTlD').value; d.tlUp = $('iTlU').value; d.tlW = +$('iTlW').value;
     } else if (g === 'sma') {
       d.smaLen = Math.min(1000, Math.max(1, Math.round(num($('iSma').value, d.smaLen))));
       d.smaCol = $('iSmaC').value; d.smaW = +$('iSmaW').value;
@@ -1689,7 +1639,7 @@ function openInd(g = 'dc') {
     }
     buildLegend(); render();
   };
-  const KEYS = { dc:['p', 'up', 'lo', 'w', 'bg'], sma:['smaLen', 'smaCol', 'smaW'], tl:['tlPiv', 'tlLook', 'tlMin', 'tlUp', 'tlDn', 'tlW'], bb:['bbLen', 'bbMult', 'bbCol', 'bbW', 'bbFill'] }[g];
+  const KEYS = { dc:['p', 'up', 'lo', 'w', 'bg'], sma:['smaLen', 'smaCol', 'smaW'], bb:['bbLen', 'bbMult', 'bbCol', 'bbW', 'bbFill'] }[g];
   dlgOpen(IND_NAME[g], indForm(S.ind, g), {
     live: read,
     ok: () => { read(); save(); buildToggles(); before.done = 1; },
