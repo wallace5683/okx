@@ -31,14 +31,14 @@ const IND_DEF = {
   lo:['#FFEB3B', '#4CAF50', '#2962FF'],         // 하단 색
   w:[1, 1, 2],                                  // 선 굵기
   bg:1,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
-  smaLen:200, smaCol:'#F23645',
+  smaLen:200, smaCol:'#F23645', sma2Len:800, sma2Col:'#FF9800', sma2W:2,        // SMA 2: 1시간 800 = 4시간 200
   smaW:2, bbLen:40, bbMult:2, bbV:2, bbCol:'#B388FF', bbW:1, bbFill:1,          // 볼린저밴드 (기간, 표준편차 배수, 색)
 };
  
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:2000, barsV:2, rulerAhead:80, ind:IND_DEF,
-  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0,xpc:1,xmb:0,fN:1,fL:1,fM:1,fS:1,tl:0,tlV:1} };
+  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,sma2:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0,xpc:1,xmb:0,fN:1,fL:1,fM:1,fS:1,tl:0,tlV:1} };
 const BAR_OPTS = [1000, 2000, 3000, 5000];    // 불러올 봉 선택지 (기본 2000)
 // 기본을 3000 → 2000으로 바꿈: 예전 기본값(3000)을 그대로 쓰던 저장값은 2000으로
 const barsMig = (b, raw) => raw && raw.barsV !== 2 && (+b === 3000 || !b) ? 2000 : (BAR_OPTS.includes(+b) ? +b : 2000);
@@ -54,14 +54,14 @@ const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
 const FUTURE_MIN = 500;                          // 오른쪽 빈 공간을 넉넉히 (끌어서 차트를 왼쪽으로 밀 수 있게)
 const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8, FUTURE_MIN) + 4;   // 차트 오른쪽 빈 공간(봉 수)
-const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
+const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정', sma2:'SMA 2 설정' };
 const FS_DEF = { N:'#9aa4b2', L:'#ffca28', M:'#ab47bc', S:'#4caf50' }, FS_COL = { ...FS_DEF }, FS_NAME = { N:'일반', L:'라지', M:'미디엄', S:'스몰' };
 function applyFsCol() { const o = (S.show && S.show.fsc) || {}; for (const k of ['L', 'M', 'S']) FS_COL[k] = /^#[0-9a-f]{6}$/i.test(o[k] || '') ? o[k] : FS_DEF[k]; }
 const fsUni = d => !!d.uc || (S.show.fsu === 1 && fibSc(d) !== 'N');   // 피보 한 색: 직접 고른 색(d.uc) 또는 크기 색
 const fibUC = d => d.uc || FS_COL[fibSc(d)];
 const FS_KEYS = ['N', 'L', 'M', 'S'], fsShort = k => k === 'N' ? '일반' : k;
 const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
-  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol]]; };
+  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol], ['sma2', `SMA ${d.sma2Len}${sfx}`, d.sma2Col]]; };
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
@@ -266,7 +266,7 @@ async function loadHTF(my) {
   const x = itfInfo(); if (!x || !candles.length) { htf = []; htfKey = ''; return; }
   const d = I(), span = Math.ceil((candles[candles.length - 1].t - candles[0].t) / x[2]);
   try {
-    const data = await loadHistory(S.inst, x[1], Math.min(3000, Math.max(...d.p, d.smaLen, d.bbLen) + span + 5), my);
+    const data = await loadHistory(S.inst, x[1], Math.min(3000, Math.max(...d.p, d.smaLen, d.sma2Len || 0, d.bbLen) + span + 5), my);
     if (!data || my !== gen || S.itf !== x[0]) return;
     htf = data; htfKey = S.inst + '|' + x[0]; showMsg(''); render();
   } catch (e) { if (my === gen) showMsg('지표 기준 시간봉을 불러오지 못했습니다: ' + e.message); }
@@ -466,6 +466,7 @@ function render() {
   const dc = MB ? d.p.map(p => mtfDonchian(MB, p)) : d.p.map(donchian);   // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
   const s200 = MB ? mtfBand(MB, d.smaLen, 0)[0] : sma(d.smaLen);
+  const s800 = !sh.sma2 ? [] : MB ? mtfBand(MB, d.sma2Len, 0)[0] : sma(d.sma2Len);
   const dcOn = !!sh.dc, bb = sh.bb ? (MB ? mtfBand(MB, d.bbLen, d.bbMult) : bollinger(d.bbLen, d.bbMult)) : [[], [], []];
   const bbFill = []; if (sh.bb && d.bbFill) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
  
@@ -530,6 +531,7 @@ function render() {
     line('BB상단', bb[1], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
     line('BB하단', bb[2], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
     line('SMA', s200, d.smaCol, d.smaW || 2, sh.sma, { step:false }),
+    line('SMA2', s800, d.sma2Col, d.sma2W || 2, sh.sma2, { step:false }),
     line('HH1', hh1, d.up[0], d.w[0], dcOn && sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], dcOn && sh.ll1),
     line('HH2', hh2, d.up[1], d.w[1], dcOn && sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], dcOn && sh.ll2),
     line('HH3', hh3, d.up[2], d.w[2], dcOn && sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], dcOn && sh.ll3),
@@ -571,7 +573,7 @@ function render() {
   } else {
     chart.setOption(opt, { replaceMerge:['series'] });
   }
-  render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200, bb, dcOn };
+  render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200, s800, bb, dcOn };
   try { const z = (chart.getOption().dataZoom || [])[0]; if (z && z.startValue != null) zWin = [z.startValue, z.endValue]; } catch {}
 }
  
@@ -907,6 +909,7 @@ function tooltip(ps) {
     + (!k.dcOn ? '' : row('HH3 ' + p[2], k.hh3[i], d.up[2]) + row('HH2 ' + p[1], k.hh2[i], d.up[1]) + row('HH1 ' + p[0], k.hh1[i], d.up[0]))
     + (S.show.bb ? row('BB 상단', k.bb[1][i], d.bbCol) + row('BB 중간', k.bb[0][i], d.bbCol) + row('BB 하단', k.bb[2][i], d.bbCol) : '')
     + (S.show.sma ? row('SMA ' + d.smaLen, k.s200[i], d.smaCol) : '')
+    + (S.show.sma2 && k.s800 ? row('SMA ' + d.sma2Len, k.s800[i], d.sma2Col) : '')
     + (!k.dcOn ? '' : row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2])) + '</div>';
 }
  
@@ -1948,6 +1951,9 @@ const num = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
 // 지표 설정: 채널 기간·색·굵기, 배경 기준 채널, SMA
 const wSel = (id, v) => `<select id="${id}">${[1, 2, 3, 4].map(w => `<option ${w === v ? 'selected' : ''}>${w}</option>`).join('')}</select>`;
 function indForm(d, g) {
+  if (g === 'sma2') return `<div class="frow"><label>기간 <input type="number" min="1" max="3000" id="iSma2" value="${d.sma2Len}"></label>
+    <label>색 <input type="color" id="iSma2C" value="${esc(d.sma2Col)}"></label><label>굵기 ${wSel('iSma2W', d.sma2W)}</label></div>
+    <p class="hint">1시간봉 800 = 4시간봉 200과 같은 길이입니다. 기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다.</p>`;
   if (g === 'sma') return `<div class="frow"><label>기간 <input type="number" min="1" max="1000" id="iSma" value="${d.smaLen}"></label>
     <label>색 <input type="color" id="iSmaC" value="${esc(d.smaCol)}"></label><label>굵기 ${wSel('iSmaW', d.smaW)}</label></div>
     <p class="hint">기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다.</p>`;
@@ -1979,6 +1985,9 @@ function openInd(g = 'dc') {
       }
       d.bg = +$('iBg').value;
       for (const c of $('dlgBody').querySelectorAll('[data-sk]')) S.show[c.dataset.sk] = c.checked ? 1 : 0;
+    } else if (g === 'sma2') {
+      d.sma2Len = Math.min(3000, Math.max(1, Math.round(num($('iSma2').value, d.sma2Len))));
+      d.sma2Col = $('iSma2C').value; d.sma2W = +$('iSma2W').value;
     } else if (g === 'sma') {
       d.smaLen = Math.min(1000, Math.max(1, Math.round(num($('iSma').value, d.smaLen))));
       d.smaCol = $('iSmaC').value; d.smaW = +$('iSmaW').value;
@@ -1990,7 +1999,7 @@ function openInd(g = 'dc') {
     if ($('iFz')) { S.ind.fz = { ...(S.ind.fz || {}) }; const z = fzOf($('iFz').value); if (z) S.ind.fz[g] = z; else delete S.ind.fz[g]; }
     buildLegend(); render();
   };
-  const KEYS = { dc:['p', 'up', 'lo', 'w', 'bg'], sma:['smaLen', 'smaCol', 'smaW'], bb:['bbLen', 'bbMult', 'bbCol', 'bbW', 'bbFill'] }[g];
+  const KEYS = { dc:['p', 'up', 'lo', 'w', 'bg'], sma:['smaLen', 'smaCol', 'smaW'], sma2:['sma2Len', 'sma2Col', 'sma2W'], bb:['bbLen', 'bbMult', 'bbCol', 'bbW', 'bbFill'] }[g];
   const form = () => indForm(S.ind, g) + `<div class="frow"><label>글자 크기 ${FZ_SEL('iFz', (S.ind.fz || {})[g])}</label><span class="hint">지표 목록의 이 줄 글자</span></div>`;
   dlgOpen(IND_NAME[g], form(), {
     live: read,
