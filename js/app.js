@@ -2376,8 +2376,35 @@ function cloudSaveShared(inst, items) {
   sbc.from('shared_drawings').upsert({ user_id:user.id, inst, items:pub, updated_at:new Date().toISOString() }, { onConflict:'user_id,inst' })
     .then(({ error }) => { if (error && pub.length) toast('그림 공유 저장 실패 (update-3.sql 실행했는지 확인): ' + errText(error), false); }, () => {});
 }
+// 공유 버튼: 드로잉을 선택했으면 그것만, 아니면 일괄 공유 메뉴
+const sharePop = document.createElement('div'); sharePop.id = 'sharepop'; sharePop.className = 'tpop'; sharePop.hidden = true; document.body.appendChild(sharePop);
+function sharePopShow(on) {
+  if (!on) { sharePop.hidden = true; return; }
+  const cafs = drawings.filter(d => d.type === 'caf'), n = drawings.length;
+  const it = (k, t, dis) => `<button type="button" data-shk="${k}"${dis ? ' disabled' : ''}>${t}</button>`;
+  sharePop.innerHTML = `<div class="fph">공유</div>`
+    + it('all1', `모든 드로잉 공유 <span>${n}</span>`, !n) + it('all0', '모든 드로잉 공유 해제', !drawings.some(d => d.shared))
+    + '<i class="sep"></i>' + it('caf1', `모든 CAF 공유 <span>${cafs.length}</span>`, !cafs.length) + it('caf0', '모든 CAF 공유 해제', !cafs.some(d => d.shared))
+    + '<i class="sep"></i>' + it('set', '공유 설정…');
+  const r = $('dShare').getBoundingClientRect(); sharePop.hidden = false;
+  const h = sharePop.offsetHeight, w = sharePop.offsetWidth;
+  sharePop.style.left = Math.min(r.right + 6, innerWidth - w - 4) + 'px';
+  sharePop.style.top = Math.max(4, Math.min(r.top, innerHeight - h - 4)) + 'px';
+}
+sharePop.addEventListener('pointerdown', e => e.stopPropagation());
+document.addEventListener('pointerdown', e => { if (!sharePop.hidden && !e.target.closest('#dShare')) sharePop.hidden = true; });
+sharePop.addEventListener('click', e => {
+  const b = e.target.closest('[data-shk]'); if (!b || b.disabled) return;
+  const k = b.dataset.shk; sharePop.hidden = true;
+  if (k === 'set') { openShare(); return; }
+  if (!user) { toast('공유하려면 먼저 로그인해 주세요', false); return; }
+  const on = k.endsWith('1');
+  if (k.startsWith('all')) for (const d of drawings) { if (on) d.shared = true; else delete d.shared; }
+  else for (const d of drawings.filter(x => x.type === 'caf')) for (const x of [d, ...['L', 'M', 'S'].map(q => cafFib(d, q)).filter(Boolean)]) { if (on) x.shared = true; else delete x.shared; }
+  saveDrawings(); changed();
+});
 function toggleShare() {
-  if (sel < 0 || !drawings[sel]) { openShare(); return; }
+  if (sel < 0 || !drawings[sel]) { sharePopShow(sharePop.hidden); return; }
   if (!user) { toast('그림을 공유하려면 먼저 로그인해 주세요', false); return; }
   const d = drawings[sel]; d.shared = !d.shared;
   if (d.type === 'caf') for (const k of ['L', 'M', 'S']) { const f = cafFib(d, k); if (f) f.shared = d.shared; }   // CAF는 묶인 피보도 함께
