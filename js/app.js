@@ -1189,12 +1189,15 @@ function drawRefresh() {
   let body = (S.show.oth === 0 ? [] : others).filter(d => fibVis(d) && !othHidden(d)).map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
   body += drawings.map((d, i) => !fibVis(d) || (d.hide && i !== sel) ? '' : shapeSVG(d, i, V, false) + (d.shared || d.lock ? byTag(d, V, d.lock ? (d.shared ? '🔒 잠금 · 공유' : '🔒 잠금') : '공유', false) : '')).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
-  if (guide) {                                                   // 터치로 그리는 중: 손가락에 가려도 위치가 보이게 십자 안내선
+  let guideT = '';
+  if (guide) {                                                   // 그리는 중 (PC 마우스 · 터치): 화면 전체 십자선 + 가격·시간: 손가락에 가려도 위치가 보이게 십자 안내선
     const R = g.x + g.width, gy = Math.max(g.y, Math.min(g.y + g.height, guide.y)), gx = Math.max(g.x, Math.min(R, guide.x));
     body += `<g class="guide"><line x1="${g.x}" y1="${gy}" x2="${R}" y2="${gy}"/><line x1="${gx}" y1="${g.y}" x2="${gx}" y2="${g.y + g.height}"/>`
       + `<circle cx="${gx}" cy="${gy}" r="4"/><rect x="${R + 1}" y="${gy - 10}" width="70" height="20" rx="3"/><text x="${R + 5}" y="${gy + 4}">${fmtP(V.pt(gx, gy).p)}</text></g>`;
+    const lb = fmtT(snapT(V.pt(gx, gy).t)), w = lb.length * 6.8 + 12, B = g.y + g.height;   // 시간 축 위 시간 글자
+    guideT = `<g class="guide"><rect x="${gx - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3"/><text x="${gx}" y="${B + 15}" text-anchor="middle">${lb}</text></g>`;
   }
-  ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>${[...others, ...drawings, ...(pending ? [pending] : [])].filter(d => d.type === 'vline').map(d => vLabel(d, V)).join('')}`;
+  ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>${[...others, ...drawings, ...(pending ? [pending] : [])].filter(d => d.type === 'vline').map(d => vLabel(d, V)).join('')}${guideT}`;
   placeSelBar(V);
 }
 // ---------- 터치(모바일) 전용: 선택한 그림 위에 뜨는 작은 메뉴 ----------
@@ -1312,7 +1315,7 @@ chart.on('rendered', drawRefresh);
  
 function setTool(t) {
   if (pending && pending.type === 'path' && t !== 'path' && pending.pts.length > 1) { const d = pending; delete d.cur; drawings.push(d); saveDrawings(); }
-  tool = t; pending = null; pathBarShow();
+  tool = t; pending = null; if (t === 'cursor') guide = null; pathBarShow();
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t);
   ov.classList.toggle('on', t !== 'cursor');
   changed();
@@ -1745,6 +1748,7 @@ ov.addEventListener('pointerdown', e => {
 });
 let pickTouch = false;
 window.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' && tool !== 'cursor' && !dragD && (e.target === ov || ov.contains(e.target))) { const [x, y] = evXY(e); guide = { x, y }; if (!pending) { changed(); return; } }   // 그리기 도구: 마우스 따라 십자선
   if (pickMode) { if (e.pointerType !== 'mouse' && !pickTouch) return; const [x, y] = evXY(e); guide = { x, y }; changed(); return; }
   if (pending && pending.type === 'pen') {                       // 펜: 누른 채로 움직이는 동안 점 추가
     const V = view(); if (!V) return; const [x, y] = evXY(e);
@@ -1772,7 +1776,7 @@ window.addEventListener('pointermove', e => {
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
   else { d.a = mv(o.a); d.b = mv(o.b); }
-  if (dragD.touch && dragD.h) guide = { x, y };
+  if (dragD.h) guide = { x, y };
   changed();
 });
 window.addEventListener('pointerup', e => {
@@ -1784,8 +1788,8 @@ window.addEventListener('pointerup', e => {
   }
   if (pending && tdraw) {                                         // 터치로 그리던 것 마무리
     const moved = Math.hypot(e.clientX - ov.getBoundingClientRect().left - tdraw.x, e.clientY - ov.getBoundingClientRect().top - tdraw.y) > 12;
-    guide = null;
     if (tdraw.second || moved) {
+      guide = null;
       const d = pending; pending = null; tdraw = null;
       drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); cafGot(d);
     } else { tdraw = null; changed(); }                    // 끌지 않고 톡: 두 번째 점을 톡 찍으면 완성
@@ -1822,6 +1826,7 @@ function openFsCol() {
     reset: () => { $('fscL').value = FS_DEF.L; $('fscM').value = FS_DEF.M; $('fscS').value = FS_DEF.S; $('fsuOn').checked = true; read(); } });
 }
 // 패스 마무리 + 안내 막대 (폰은 '완료' 버튼으로 끝)
+ov.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && tool !== 'cursor' && guide) { guide = null; changed(); } });
 $('pathBar').addEventListener('pointerdown', e => e.stopPropagation());
 $('pathBar').addEventListener('click', e => {
   if (e.target.closest('[data-pdone]')) finishPath();
