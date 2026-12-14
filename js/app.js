@@ -2474,20 +2474,7 @@ function tgForm() {
       <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
       <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} 에 추가</button></div>
     <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
-  const maSec = !user ? '' : `<h3>이평 크로스 알람</h3>
-    <p class="hint">두 단순 이동평균(SMA)이 교차하면 텔레그램으로 알려 줘요. 봉 마감 기준이라 크로스가 확정된 봉에서 한 번 울립니다. 예: 1분봉 200 / 800.</p>
-    <div class="frow wrap">
-      <label>시간봉 <select id="maTf">${TFS.map(([k, , , l]) => `<option value="${k}" ${k === '1m' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label>짧은 이평 <input type="number" id="maF" min="1" max="1000" step="1" value="200" style="width:6em"></label>
-      <label>긴 이평 <input type="number" id="maS" min="2" max="2000" step="1" value="800" style="width:6em"></label>
-      <label>종류 <select id="maDir"><option value="any">골든·데드 둘 다</option><option value="up">골든크로스 (짧은 선이 위로)</option><option value="down">데드크로스 (짧은 선이 아래로)</option></select></label>
-      <label>반복 <select id="maRep"><option value="every">매번</option><option value="once">한 번만</option></select></label>
-      <label>메시지 <input type="text" id="maMemo" maxlength="80" placeholder="예: 단기 추세 전환 · 롱 준비" style="width:16em"></label>
-      <label class="ck"><input type="checkbox" id="maShare"> 👥 공유</label>
-      <button type="button" class="add" id="maAdd">+ ${escH(S.inst)} 에 추가</button></div>
-    <p class="hint" id="maMsg"></p>
-    <div id="maList"><p class="hint">불러오는 중…</p></div>`;
-  return acct + dcSec + maSec + guestTg + `
+  return acct + dcSec + guestTg + `
     <h3>${escH(S.inst)} 알람</h3>
     ${list ? `<table class="dt">${list}</table>` : '<p class="hint">아직 알람이 없어요. 추세선이나 수평선을 더블클릭하거나, 선택한 뒤 왼쪽 종 버튼을 눌러 만들어요.</p>'}
     <h3>${user ? '최근 알람 (서버)' : '최근 알람 (이 브라우저)'}</h3>
@@ -2519,19 +2506,7 @@ function openTg() {
           <td><button type="button" class="del" data-dcdel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
       : '<p class="hint">아직 DC 갱신 알람이 없어요.</p>';
   };
-  const maDirT = { up:'골든크로스', down:'데드크로스', any:'골든·데드' };
-  const loadMa = async () => {
-    if (!user || !$('maList')) return;
-    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, p, dir, repeat, memo, enabled').eq('user_id', user.id).eq('kind', 'ma');
-    if (!$('maList')) return;
-    $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
-      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}</td>
-          <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>
-          <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
-          <td><button type="button" class="del" data-madel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
-      : '<p class="hint">아직 이평 크로스 알람이 없어요.</p>';
-  };
-  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); loadDc(); loadMa(); };
+  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); loadDc(); };
   const waitLink = () => {                      // 텔레그램에서 시작을 누를 때까지 4초마다 확인 (최대 3분)
     const my = ++linkWait, until = Date.now() + 180000;
     const tick = async () => {
@@ -2563,18 +2538,6 @@ function openTg() {
         if (error) toast('DC 알람 저장 실패: ' + errText(error), false);
         loadDc(); return;
       }
-      if (id === 'maAdd') {
-        const f = Math.round(+$('maF').value), sl = Math.round(+$('maS').value), mm = t => { if ($('maMsg')) $('maMsg').textContent = t; };
-        if (!(f >= 1 && f <= 1000 && sl >= 2 && sl <= 2000 && f < sl)) { mm('짧은 이평은 1~1000, 긴 이평은 2~2000이고, 짧은 이평이 더 작아야 해요.'); return; }
-        const row = { user_id:user.id, id:'ma' + newId(), inst:S.inst, kind:'ma', tf:$('maTf').value, dc_p:f, p:sl, dir:$('maDir').value,
-          basis:'close', repeat:$('maRep').value, memo:$('maMemo').value.trim().slice(0, 80), enabled:true, label:`SMA ${f}/${sl} 크로스` };
-        if ($('maShare').checked) row.shared = true;
-        const { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
-        if (error) mm(/kind_check|check constraint/i.test(errText(error)) ? '서버에 아직 이평 알람 준비가 안 됐어요. Supabase에서 update-4.sql을 실행해 주세요.' : '저장 실패: ' + errText(error));
-        else mm('');
-        loadMa(); return;
-      }
-      if (e.target.dataset.madel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.madel); loadMa(); return; }
       if (e.target.dataset.dcdel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.dcdel); loadDc(); return; }
       if (id === 'sLink') {
         if (!CFG.telegramBot) { smsg('js/config.js의 telegramBot에 봇 아이디를 먼저 넣어 주세요.'); return; }
@@ -2619,12 +2582,6 @@ function openTg() {
         c.dataset.was = String(c.checked);
         sbc.from('alert_lines').update({ enabled:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcon).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
       }
-      for (const c of $('dlgBody').querySelectorAll('[data-mamemo]')) {        // 이평 크로스 알람 메시지 고치기 (입력 멈추면 저장)
-        if (c.dataset.was === c.value) continue;
-        c.dataset.was = c.value; clearTimeout(c._t);
-        c._t = setTimeout(() => sbc.from('alert_lines').update({ memo:c.value.trim().slice(0, 80) }).eq('user_id', user.id).eq('id', c.dataset.mamemo)
-          .then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); }), 800);
-      }
       for (const c of $('dlgBody').querySelectorAll('[data-dctf]')) {           // 돈치안 알람 시간봉 바꾸기
         if (c.dataset.was === c.value) continue;
         c.dataset.was = c.value;
@@ -2642,8 +2599,66 @@ function openTg() {
       }
     },
   });
-  loadLog(); loadDc(); loadMa();
+  loadLog(); loadDc();
   if (user) refreshTgLink().then(() => { if (dlg.open && $('sGo') && !$('sGo').innerHTML && $('sMsg').textContent.indexOf('…') < 0) redraw(); });
+}
+// 이평 크로스 알람 (왼쪽 도구 막대 버튼): 서버가 마감 봉마다 두 SMA의 교차를 확인해 텔레그램으로 보냄
+function openMa() {
+  const html = !user ? `<p class="hint">이평 크로스 알람은 서버가 1분마다 확인해서 텔레그램으로 보내요. 먼저 오른쪽 위 "로그인"을 하고 텔레그램을 연결해 주세요.</p>` : `    <p class="hint">두 단순 이동평균(SMA)이 교차하면 텔레그램으로 알려 줘요. 봉 마감 기준이라 크로스가 확정된 봉에서 한 번 울립니다. 예: 1분봉 200 / 800.</p>
+    <div class="frow wrap">
+      <label>시간봉 <select id="maTf">${TFS.map(([k, , , l]) => `<option value="${k}" ${k === '1m' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>짧은 이평 <input type="number" id="maF" min="1" max="1000" step="1" value="200" style="width:6em"></label>
+      <label>긴 이평 <input type="number" id="maS" min="2" max="2000" step="1" value="800" style="width:6em"></label>
+      <label>종류 <select id="maDir"><option value="any">골든·데드 둘 다</option><option value="up">골든크로스 (짧은 선이 위로)</option><option value="down">데드크로스 (짧은 선이 아래로)</option></select></label>
+      <label>반복 <select id="maRep"><option value="every">매번</option><option value="once">한 번만</option></select></label>
+      <label>메시지 <input type="text" id="maMemo" maxlength="80" placeholder="예: 단기 추세 전환 · 롱 준비" style="width:16em"></label>
+      <label class="ck"><input type="checkbox" id="maShare"> 👥 공유</label>
+      <button type="button" class="add" id="maAdd">+ ${escH(S.inst)} 에 추가</button></div>
+    <p class="hint" id="maMsg"></p>
+    <div id="maList"><p class="hint">불러오는 중…</p></div>`;
+  const maDirT = { up:'골든크로스', down:'데드크로스', any:'골든·데드' };
+  const loadMa = async () => {
+    if (!user || !$('maList')) return;
+    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, p, dir, repeat, memo, enabled').eq('user_id', user.id).eq('kind', 'ma');
+    if (!$('maList')) return;
+    $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
+      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}</td>
+          <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>
+          <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
+          <td><button type="button" class="del" data-madel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
+      : '<p class="hint">아직 이평 크로스 알람이 없어요.</p>';
+  };
+  dlgOpen('이평 크로스 알람', html, {
+    click: async e => {
+      const id = e.target.id;
+      if (id === 'maAdd') {
+        const f = Math.round(+$('maF').value), sl = Math.round(+$('maS').value), mm = t => { if ($('maMsg')) $('maMsg').textContent = t; };
+        if (!(f >= 1 && f <= 1000 && sl >= 2 && sl <= 2000 && f < sl)) { mm('짧은 이평은 1~1000, 긴 이평은 2~2000이고, 짧은 이평이 더 작아야 해요.'); return; }
+        const row = { user_id:user.id, id:'ma' + newId(), inst:S.inst, kind:'ma', tf:$('maTf').value, dc_p:f, p:sl, dir:$('maDir').value,
+          basis:'close', repeat:$('maRep').value, memo:$('maMemo').value.trim().slice(0, 80), enabled:true, label:`SMA ${f}/${sl} 크로스` };
+        if ($('maShare').checked) row.shared = true;
+        const { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
+        if (error) mm(/kind_check|check constraint/i.test(errText(error)) ? '서버에 아직 이평 알람 준비가 안 됐어요. Supabase에서 update-4.sql을 실행해 주세요.' : '저장 실패: ' + errText(error));
+        else mm('');
+        loadMa(); return;
+      }
+      if (e.target.dataset.madel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.madel); loadMa(); return; }
+    },
+    live: () => {
+      for (const c of $('dlgBody').querySelectorAll('[data-mamemo]')) {        // 이평 크로스 알람 메시지 고치기 (입력 멈추면 저장)
+        if (c.dataset.was === c.value) continue;
+        c.dataset.was = c.value; clearTimeout(c._t);
+        c._t = setTimeout(() => sbc.from('alert_lines').update({ memo:c.value.trim().slice(0, 80) }).eq('user_id', user.id).eq('id', c.dataset.mamemo)
+          .then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); }), 800);
+      }
+      for (const c of $('dlgBody').querySelectorAll('[data-dcon]')) {
+        if (c.dataset.was === String(c.checked)) continue;
+        c.dataset.was = String(c.checked);
+        sbc.from('alert_lines').update({ enabled:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcon).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
+      }
+    },
+  });
+  loadMa();
 }
 // 계정 버튼: 로그인 안 했으면 구글 로그인, 했으면 계정 창
 $('btnLogin').addEventListener('click', () => {
@@ -2662,6 +2677,7 @@ $('dAlert').addEventListener('click', () => {
   if (d && ['trend', 'hline', 'fib'].includes(d.type)) openAlert(sel); else openTg();
 });
 $('btnTg').addEventListener('click', openTg);
+$('tMa').addEventListener('click', openMa);
  
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {
