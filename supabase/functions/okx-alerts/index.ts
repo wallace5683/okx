@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-14 v7.1 (CAF 무효화·청산 권유 뒤 나머지 단계 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-14 v7.2 (CAF 무효화·끝 단계 뒤 나머지 단계 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -258,7 +258,7 @@ async function check() {
         upd.last_fired = new Date().toISOString();
         if (r.repeat !== "every") upd.enabled = false;
         fired++;
-        const caf = /^(.*)~c[xb]$/.exec(r.id);                          // CAF: 무효화나 1 복귀(청산 권유) 뒤에는 남은 단계 알림을 끔
+        const caf = /^(.*)~c(?:x|r[to]e[^~]*)$/.exec(r.id);            // CAF: 무효화나 "끝" 표시한 단계 뒤에는 남은 단계 알림을 끔
         if (caf) await sb.from("alert_lines").update({ enabled: false }).eq("user_id", r.user_id).like("id", caf[1] + "~c%");
       }
     }
