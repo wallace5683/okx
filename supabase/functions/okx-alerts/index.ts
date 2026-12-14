@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-14 v7.2 (CAF 무효화·끝 단계 뒤 나머지 단계 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 롱·숏·청산 신호 공유, update-3.sql 필요)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-15 v7.3 (이평 크로스 알람 추가 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -104,13 +104,13 @@ function lineAt(r: Row, t: number): number | null {
 
 // 최근 봉 need개 (새 봉부터). candles는 한 번에 300개까지라 나눠서 받음
 async function candlesN(inst: string, tf: string, need: number): Promise<string[][]> {
-  const out: string[][] = []; let after = "";
+  const out: string[][] = []; let after = "", hist = false;
   while (out.length < need) {
-    const lim = Math.min(300, need - out.length);
-    const d = await okx(`/api/v5/market/candles?instId=${encodeURIComponent(inst)}&bar=${BAR[tf] ?? "1H"}&limit=${lim}` + (after ? `&after=${after}` : ""));
-    if (!d.length) break;
+    const lim = Math.min(hist ? 100 : 300, need - out.length);     // candles는 최근 1440봉까지, 그보다 옛날은 history-candles
+    const d = await okx(`/api/v5/market/${hist ? "history-candles" : "candles"}?instId=${encodeURIComponent(inst)}&bar=${BAR[tf] ?? "1H"}&limit=${lim}` + (after ? `&after=${after}` : ""));
+    if (!d.length) { if (!hist && after) { hist = true; continue; } break; }
     out.push(...d); after = d[d.length - 1][0];
-    if (d.length < lim) break;
+    if (d.length < lim) { if (hist) break; hist = true; }
   }
   return out;
 }
@@ -158,6 +158,45 @@ async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[
   return fired;
 }
 
+// 이평 크로스: 마감된 봉 기준으로 짧은 SMA(dc_p)와 긴 SMA(p)가 교차하면 한 번 (dir up = 골든, down = 데드, any = 둘 다)
+async function checkMa(rows: Row[], chatOf: Map<string, number>, errors: string[], sctx: ShareCtx | null) {
+  const need = new Map<string, number>();
+  for (const r of rows) { const k = r.inst + "|" + r.tf; need.set(k, Math.max(need.get(k) ?? 0, Math.min(2000, Math.round(r.p ?? 0)) + 4)); }
+  const bars = new Map<string, string[][]>();
+  for (const [k, n] of need) {
+    const [inst, tf] = k.split("|");
+    try { bars.set(k, await candlesN(inst, tf, n)); } catch (e) { if (errors.length < 5) errors.push(k + ": " + String(e)); }
+  }
+  const sma = (a: string[][], from: number, n: number) => { let s = 0; for (let i = from; i < from + n; i++) s += +a[i][4]; return s / n; };
+  let fired = 0;
+  for (const r of rows) {
+    const arr = bars.get(r.inst + "|" + r.tf), f = r.dc_p ?? 0, sl = Math.round(r.p ?? 0);
+    if (!arr || f < 1 || sl <= f) continue;
+    const i0 = arr.findIndex((a) => a[8] === "1");     // 마지막 마감 봉 (새 봉부터)
+    if (i0 < 0 || arr.length < i0 + sl + 1) continue;
+    const t = +arr[i0][0];
+    const d0 = sma(arr, i0, f) - sma(arr, i0, sl), d1 = sma(arr, i0 + 1, f) - sma(arr, i0 + 1, sl);
+    const gold = d1 <= 0 && d0 > 0, dead = d1 >= 0 && d0 < 0;
+    const hit = (gold && r.dir !== "down") || (dead && r.dir !== "up");
+    const upd: Record<string, unknown> = {};
+    if (r.last_side == null) { upd.last_side = 0; upd.last_bar = t; }      // 처음 보는 알람: 만들기 전 봉은 건너뜀
+    else if (hit && r.last_bar !== t) {
+      const what = gold ? "골든크로스 🟢⬆" : "데드크로스 🔴⬇";
+      const title = `${r.inst} ${r.tf} SMA ${f}/${sl} ${gold ? "골든크로스" : "데드크로스"}`;
+      const text = `${r.inst} ${r.tf} SMA ${f} / ${sl} (봉 마감 기준)\n${what}\n` + (r.memo ? `💬 ${r.memo}\n` : "")
+        + `SMA ${f} ${fmt(sma(arr, i0, f))} / SMA ${sl} ${fmt(sma(arr, i0, sl))}\n종가 ${fmt(+arr[i0][4])}\n시각 ${kst()}`;
+      const res = await tgSend(chatOf.get(r.user_id), text);
+      await fanout(sctx, r, text);
+      await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title, result: res });
+      upd.last_bar = t; upd.last_fired = new Date().toISOString();
+      if (r.repeat !== "every") upd.enabled = false;
+      fired++;
+    } else if (r.last_bar !== t) upd.last_bar = t;
+    if (Object.keys(upd).length) await sb.from("alert_lines").update(upd).eq("user_id", r.user_id).eq("id", r.id);
+  }
+  return fired;
+}
+
 // 공유한 알람: 보낸 사람의 알람을 받기로 한 다른 사람들에게도 보냄
 type ShareCtx = { chats: { user_id: string; chat_id: number }[]; off: Set<string>; names: Map<string, string> };
 async function shareCtx(rows: Row[]): Promise<ShareCtx | null> {
@@ -188,7 +227,8 @@ async function check() {
   const errors: string[] = [];
   const sctx = await shareCtx(rows);
   const dcFired = await checkDc(rows.filter((r) => r.kind === "dc"), chatOf, errors, sctx);
-  const lineRows = rows.filter((r) => r.kind !== "dc");
+  const maFired = await checkMa(rows.filter((r) => r.kind === "ma"), chatOf, errors, sctx);
+  const lineRows = rows.filter((r) => r.kind !== "dc" && r.kind !== "ma");
 
   // 종목별 현재가, 종목·시간 단위별 마지막 마감 봉 (같은 종목은 한 번만 물어봄)
   // 실시간 기준: 지금 가격 + 지난 검사 이후의 1분봉 고가·저가 (1분 사이에 잠깐 뚫고 돌아온 것도 잡기 위해)
@@ -210,7 +250,7 @@ async function check() {
     } catch (e) { if (errors.length < 5) errors.push(r.inst + ": " + String(e)); }
   }
 
-  let fired = dcFired;
+  let fired = dcFired + maFired;
   for (const r of lineRows) {
     const q = r.basis === "close" ? bars.get(r.inst + "|" + r.tf) : price.get(r.inst);
     if (!q) continue;

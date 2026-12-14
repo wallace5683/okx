@@ -137,7 +137,7 @@ alter table public.alert_lines add column if not exists dc_p    int check (dc_p 
 alter table public.alert_lines add column if not exists dc_side text check (dc_side in ('hh','ll','both'));
 
 alter table public.alert_lines drop constraint if exists alert_lines_kind_check;
-alter table public.alert_lines add constraint alert_lines_kind_check check (kind in ('trend','hline','fib','dc'));
+alter table public.alert_lines add constraint alert_lines_kind_check check (kind in ('trend','hline','fib','dc','ma'));
 
 create or replace function public.alert_lines_touch() returns trigger language plpgsql as $$
 begin
