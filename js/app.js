@@ -1208,7 +1208,7 @@ function placeSelBar(V) {
     const b = (k, t, inner) => `<button type="button" data-sb="${k}" title="${t}">${inner || SB_ICON[k] || ''}</button>`;
     const lined = ['trend', 'hline', 'vline', 'pen', 'path'].includes(d.type), hl = d.type === 'hline';
     if (d.type === 'caf') selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
-      + b('set', 'CAF 설정') + b('lock', '잠금 (지우기·옮기기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '') + '<div class="sbpop" hidden></div>';
+      + b('set', 'CAF 설정') + b('share', '공유 켜기/끄기 (L·M·S 피보와 단계 알림을 함께 공유)') + b('lock', '잠금 (지우기·옮기기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '') + '<div class="sbpop" hidden></div>';
     else selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
       + `<label class="sbc" title="선 색">${SB_ICON.pen}<i class="cbar"></i><input type="color" data-sb="color" value="${esc(d.type === 'fib' ? (d.uc || FS_COL[fibSc(d)]) : (d.color || drawColor))}"></label>`
       + (lined ? b('w', '선 굵기', '') + b('ls', '선 모양', '') : '')
@@ -1344,7 +1344,7 @@ const cafCfg = () => ({ ...CAF_DEF, ...(S.show.caf || {}) });
 const cafSideK = c => c.side === 'long' ? '롱' : '숏';
 const cafCol = c => c.side === 'long' ? '#26a69a' : '#ef5350';
 let cafStep = null, cafLink = {}, cafSide = 'short';
-const cafFib = (c, k) => c[k] ? drawings.find(x => x.type === 'fib' && x.id === c[k]) || null : null;
+const cafFib = (c, k) => !c[k] ? null : (c._by ? others.find(x => x._by === c._by && x.type === 'fib' && x.id === c[k]) : drawings.find(x => x.type === 'fib' && x.id === c[k])) || null;   // 다른 사람이 공유한 CAF면 그 사람 피보에서
 // 보는 방향 기준 자리: 롱 = 저점 0 → 고점 1 (목표는 위), 숏 = 고점 0 → 저점 1 (목표는 아래). 피보를 어느 쪽으로 그었든 같음
 const cafHL = f => [Math.max(f.a.p, f.b.p), Math.min(f.a.p, f.b.p)];
 function cafLv(f, p, side) { const [hi, lo] = cafHL(f), s = hi - lo; return s ? (side === 'long' ? (p - lo) / s : (hi - p) / s) : null; }
@@ -1450,9 +1450,10 @@ function cafPanelRender() {
   const el = $('cafPanel'); if (!el) return;
   let c = sel >= 0 && drawings[sel] && drawings[sel].type === 'caf' ? drawings[sel] : null;
   if (!c) for (let i = drawings.length - 1; i >= 0; i--) if (drawings[i].type === 'caf' && !drawings[i].hide) { c = drawings[i]; break; }
+  if (!c && S.show.oth !== 0) try { for (let i = others.length - 1; i >= 0; i--) if (others[i].type === 'caf' && !othHidden(others[i])) { c = others[i]; break; } } catch {}   // 내 것이 없으면 공유받은 CAF
   if (!c) { el.hidden = true; cafPanelHtml = ''; return; }
   const R = cafCalc(c), sk = cafSideK(c), ci = drawings.indexOf(c), pc = v => v == null ? '' : Math.round(v) + '%';
-  let h = `<div class="cafh" data-cfold><b style="color:${cafCol(c)}">CAF · A ${sk}</b><span class="mute">${fmtP(c.a.p)}</span><span class="cafall">${R.all == null ? '' : '종합 ' + pc(R.all)}</span><button type="button" data-cset="${ci}" title="CAF 설정">⚙</button><span class="chev">${cafFold ? '˅' : '˄'}</span></div>`;
+  let h = `<div class="cafh" data-cfold><b style="color:${cafCol(c)}">CAF · A ${sk}</b><span class="mute">${fmtP(c.a.p)}</span>${c._by ? `<span class="mute">· ${escH(nameOf(c._by))}</span>` : ''}<span class="cafall">${R.all == null ? '' : '종합 ' + pc(R.all)}</span>${c._by ? '' : `<button type="button" data-cset="${ci}" title="CAF 설정">⚙</button>`}<span class="chev">${cafFold ? '˅' : '˄'}</span></div>`;
   if (!cafFold) {
     h += `<div class="cafsc"><table><thead><tr><th>피보</th><th>A 위치 (가격)</th><th>조정</th><th>${sk} 확률</th><th>0.382</th><th>0.5</th><th>0.618</th><th>1</th></tr></thead><tbody>`;
     for (const r of R.rows) {
@@ -1466,7 +1467,7 @@ function cafPanelRender() {
     h += `<tr class="sum"><td colspan="3">종합 (큰 파동에 더 무게)</td><td class="pr">${R.all == null ? '-' : pc(R.all)}</td><td colspan="4"></td></tr></tbody></table></div>`;
     const C = cafCfg();
     h += `<div class="cafnote">${sk} 기준 자리: ${c.side === 'long' ? '저점 0 → 고점 1, 목표는 위' : '고점 0 → 저점 1, 목표는 아래'} · 가정 ${C.p1}% (0.382 이하) · ${C.p2}% (0.5) · ${C.p3}% (0.618 이상) · 조정 = 1 쪽 끝에서 되돌아온 비율 · 1 넘으면 목표 구간</div>`;
-    h += `<div class="cafst">${escH(cafStage(c))}${c.alert && c.alert.on ? '' : ' · 알림 꺼짐'}</div>`;
+    h += `<div class="cafst">${escH(cafStage(c))}${c._by || (c.alert && c.alert.on) ? '' : ' · 알림 꺼짐'}</div>`;
     h += `<div class="cafst mute">무효화: ${c.tf || S.tf} 봉 마감이 진입가 ${R.want === 'down' ? '위' : '아래'}</div>`;
   }
   if (h === cafPanelHtml && !el.hidden) return;
@@ -2288,7 +2289,9 @@ function cloudSaveShared(inst, items) {
 function toggleShare() {
   if (sel < 0 || !drawings[sel]) { openShare(); return; }
   if (!user) { toast('그림을 공유하려면 먼저 로그인해 주세요', false); return; }
-  const d = drawings[sel]; d.shared = !d.shared; saveDrawings(); changed();
+  const d = drawings[sel]; d.shared = !d.shared;
+  if (d.type === 'caf') for (const k of ['L', 'M', 'S']) { const f = cafFib(d, k); if (f) f.shared = d.shared; }   // CAF는 묶인 피보도 함께
+  saveDrawings(); changed();
   toast(d.shared ? '이 그림을 공유했어요. 다른 사람 차트에도 보입니다.' : '이 그림 공유를 껐어요.', true, 1);
 }
 // 롱·숏·청산 신호 기능은 뺐음 (사용자 요청 2026-12-13). 아래는 다른 곳에서 쓰는 가격 도우미.
