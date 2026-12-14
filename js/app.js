@@ -1350,14 +1350,16 @@ function setTool(t) {
   ov.classList.toggle('on', t !== 'cursor');
   changed();
 }
-$('tools').addEventListener('click', e => {
+function toolClick(e) {
   const b = e.target.closest('[data-tool]'); if (!b) return;
   const t = b.dataset.tool;
   if (t === 'posC') { fibToolPop(false); setTool('cursor'); posClose(); return; }
   if (t === 'posL' || t === 'posS') { posSide = t === 'posL' ? 'long' : 'short'; try { localStorage.setItem('okxpside', posSide); } catch {} }
   if (t === 'fib') { const open = !fibPop.hidden; setTool('fib'); fibToolPop(!open); return; }
   fibToolPop(false); setTool(t);
-});
+}
+$('tools').addEventListener('click', toolClick);
+$('posBtns').addEventListener('click', toolClick);
 // 도구 막대의 피보 버튼: 누르면 이번에 그릴 피보 크기(일반·L·M·S, 1~3번)를 고르는 작은 창
 const fibPop = document.createElement('div'); fibPop.id = 'fibpop'; fibPop.hidden = true; document.body.appendChild(fibPop);
 function fibToolMark() {

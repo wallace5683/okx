@@ -481,6 +481,6 @@ body.touch #legend .lg{background:rgba(14,17,22,.6)}
 .fzrow{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px}
 .fzrow .seg button{padding:4px 10px}
 #legend .lg *{font-size:inherit}
-.tools .tpos span{font:600 11px/1 system-ui,sans-serif}
-.tools .tposL span{color:#26a69a}.tools .tposS span{color:#ef5350}
 #cTg .fdel{background:none;border:0;color:var(--mute);cursor:pointer;font-size:13px}
+.posbtns{display:flex;gap:6px}
+.posbtns .gear[aria-pressed=true]{background:#1d3340}
