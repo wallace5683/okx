@@ -962,7 +962,7 @@ function cloudSaveDrawings() {
   }, 800));
 }
 function saveDrawings() { writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }
-function changed() { ver++; drawRefresh(); const ot = $('otree'); if (ot && !ot.hidden) buildTree(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
+function changed() { ver++; drawRefresh(); cafPanelRender(); const ot = $('otree'); if (ot && !ot.hidden) buildTree(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
  
 // 시각 ↔ 봉 위치(소수 가능)
 function tToIdx(t) {
@@ -1031,6 +1031,14 @@ function shapeSVG(d, i, V, preview) {
   const handle = (x, y, h) => !on ? '' : touchUI
     ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="9" stroke="${col}"/><circle class="h hbig" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="22"/>`
     : `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>`;
+  if (d.type === 'caf') {                                       // CAF 진입점 A: 점 + 진입가 점선 (무효화 기준)
+    const x = V.X(d.a.t), y = V.Y(d.a.p), c = esc(cafCol(d)), sh = d.side !== 'long';
+    out += `<line x1="${Math.max(g.x, x)}" y1="${y}" x2="${R}" y2="${y}" stroke="${c}" stroke-width="1" stroke-dasharray="2 4" opacity="0.75"/>`;
+    out += `<circle cx="${x}" cy="${y}" r="${on ? 7 : 5.5}" fill="${c}" stroke="#0e1116" stroke-width="1.5"/>`;
+    out += `<text class="dtext" x="${x + 9}" y="${y + (sh ? -9 : 18)}" fill="${c}" style="font-size:12px">A ${sh ? '숏' : '롱'} (${fmtP(d.a.p)})</text>`;
+    if (!preview) out += `<circle class="hitfill" data-i="${i}" cx="${x}" cy="${y}" r="${touchUI ? 18 : 10}"/>`;
+    return out;
+  }
   if (d.type === 'text') {                                      // 글자: 찍은 시각·가격에 붙어 다님
     const x = V.X(d.a.t), y = V.Y(d.a.p), fz = d.fsz || 14, lines = String(d.txt || '').split('\n');
     const w = Math.max(...lines.map(l => [...l].reduce((m, ch) => m + (ch.charCodeAt(0) > 255 ? fz : fz * 0.6), 0))) + 12, h = lines.length * fz * 1.3 + 8;
@@ -1199,7 +1207,9 @@ function placeSelBar(V) {
     selBarKey = key;
     const b = (k, t, inner) => `<button type="button" data-sb="${k}" title="${t}">${inner || SB_ICON[k] || ''}</button>`;
     const lined = ['trend', 'hline', 'vline', 'pen', 'path'].includes(d.type), hl = d.type === 'hline';
-    selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
+    if (d.type === 'caf') selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
+      + b('set', 'CAF 설정') + b('lock', '잠금 (지우기·옮기기 막기)') + b('del', '지우기') + (touchUI ? b('close', '선택 해제') : '') + '<div class="sbpop" hidden></div>';
+    else selBar.innerHTML = `<span class="grip" data-sb="grip" title="끌어서 옮기기 (더블클릭: 원래 자리로)">${SB_ICON.grip}</span>`
       + `<label class="sbc" title="선 색">${SB_ICON.pen}<i class="cbar"></i><input type="color" data-sb="color" value="${esc(d.type === 'fib' ? (d.uc || FS_COL[fibSc(d)]) : (d.color || drawColor))}"></label>`
       + (lined ? b('w', '선 굵기', '') + b('ls', '선 모양', '') : '')
       + `<span class="sep"></span>`
@@ -1227,6 +1237,7 @@ function placeSelBar(V) {
   else if (d.type === 'vline') { ys.push(g.y + 60); xs.push(V.X(d.t)); }
   else if (d.type === 'pen' || d.type === 'path') for (const q of d.pts || []) { xs.push(V.X(q.t)); ys.push(V.Y(q.p)); }
   else if (d.type === 'text') { xs.push(V.X(d.a.t) + 30); ys.push(V.Y(d.a.p) - (d.fsz || 14) - 4); }
+  else if (d.type === 'caf') { xs.push(V.X(d.a.t)); ys.push(V.Y(d.a.p) - 10); }
   else { xs.push(V.X(d.a.t), V.X(d.b.t)); ys.push(V.Y(d.a.p), V.Y(d.b.p)); }
   if (d.type === 'fib') { const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b];
     for (const l of F.levels) if (l.on && isFinite(l.v)) ys.push(V.Y(B.p + (A.p - B.p) * l.v)); }
@@ -1260,7 +1271,7 @@ function sbPop(kind, btn) {                              // 굵기·모양 고�
 selBar.addEventListener('click', e => {
   const k = e.target.closest('[data-sb]'); if (!k || sel < 0) return;
   const i = sel;
-  if (k.dataset.sb === 'set') { if (drawings[i].type === 'text') openText(i); else openFib(i); }
+  if (k.dataset.sb === 'set') { const ty = drawings[i].type; if (ty === 'text') openText(i); else if (ty === 'caf') openCaf(i); else openFib(i); }
   else if (k.dataset.sb === 'alert') openAlert(i);
   else if (k.dataset.sb === 'del') deleteSel();
   else if (k.dataset.sb === 'share') toggleShare();
@@ -1292,6 +1303,8 @@ function setTool(t) {
 $('tools').addEventListener('click', e => {
   const b = e.target.closest('[data-tool]'); if (!b) return;
   const t = b.dataset.tool;
+  if (t === 'caf') { fibToolPop(false); cafStart(); return; }
+  if (cafStep) cafEnd();
   if (t === 'fib') { const open = !fibPop.hidden; setTool('fib'); fibToolPop(!open); return; }
   fibToolPop(false); setTool(t);
 });
@@ -1323,6 +1336,187 @@ fibPop.addEventListener('click', e => {
 document.addEventListener('pointerdown', e => { if (!fibPop.hidden && !e.target.closest('.tools [data-tool=fib]')) fibToolPop(false); });
 fibToolMark();
 
+// ---------- CAF (Connected Active Fibonacci): L·M·S 피보를 직접 긋고 진입점 A(롱/숏)를 찍으면 ----------
+// A가 각 피보에서 어디인지(가격), 가정한 확률, S 피보 기준 단계 알림(1 통과 · 1.618 절반 익절 · 1 복귀 청산 권유 · 무효화)
+// 확률은 데이터가 아니라 사용자가 정한 가정: 되돌림 0.382 이하 = 추세 진행 70%, 0.5 = 50%, 0.618 이상 = 30% (사이는 이어서)
+const CAF_DEF = { p1:70, p2:50, p3:30, wL:50, wM:30, wS:20 };
+const cafCfg = () => ({ ...CAF_DEF, ...(S.show.caf || {}) });
+const cafSideK = c => c.side === 'long' ? '롱' : '숏';
+const cafCol = c => c.side === 'long' ? '#26a69a' : '#ef5350';
+let cafStep = null, cafLink = {}, cafSide = 'short';
+const cafFib = (c, k) => c[k] ? drawings.find(x => x.type === 'fib' && x.id === c[k]) || null : null;
+// 보는 방향 기준 자리: 롱 = 저점 0 → 고점 1 (목표는 위), 숏 = 고점 0 → 저점 1 (목표는 아래). 피보를 어느 쪽으로 그었든 같음
+const cafHL = f => [Math.max(f.a.p, f.b.p), Math.min(f.a.p, f.b.p)];
+function cafLv(f, p, side) { const [hi, lo] = cafHL(f), s = hi - lo; return s ? (side === 'long' ? (p - lo) / s : (hi - p) / s) : null; }
+function cafPx(f, v, side) { const [hi, lo] = cafHL(f); return side === 'long' ? lo + (hi - lo) * v : hi - (hi - lo) * v; }
+function cafCont(v, C) {                       // 1 너머 목표 쪽(추세)으로 이어질 확률 (가정), 0~1 구간만
+  if (v == null || v < 0 || v > 1) return null;
+  if (v <= 0.382) return C.p1;
+  if (v <= 0.5) return C.p1 + (C.p2 - C.p1) * (v - 0.382) / 0.118;
+  if (v <= 0.618) return C.p2 + (C.p3 - C.p2) * (v - 0.5) / 0.118;
+  return C.p3;
+}
+function cafCalc(c) {
+  const C = cafCfg(), want = c.side === 'long' ? 'up' : 'down', rows = []; let sw = 0, sp = 0;
+  for (const k of ['L', 'M', 'S']) {
+    const f = cafFib(c, k); if (!f) { rows.push({ k }); continue; }
+    const v = cafLv(f, c.a.p, c.side), pr = cafCont(v, C);
+    if (pr != null) { const w = Math.max(0, +C['w' + k] || 0); sw += w; sp += w * pr; }
+    rows.push({ k, f, v, pr });
+  }
+  return { rows, all:sw ? sp / sw : null, want };
+}
+// 단계 알림 (S 피보 기준). t = 목표 쪽으로, o = 반대쪽으로 넘을 때
+function cafTargets(c) {
+  const Sf = cafFib(c, 'S'), sk = cafSideK(c), td = c.side === 'long' ? 'up' : 'down', od = td === 'up' ? 'down' : 'up';
+  const dn = c.cdone || {}, end = !!c.cend, A = c.alert, out = [];
+  const add = (k, p, dir, label, memo, extra) => out.push({ id:c.id + '~c' + k, d:c, A, kind:'fib', line:{ type:'hline', p }, label:'CAF ' + sk + ' · ' + label, memo, dir, once:true, cafk:k, done:end || !!dn[k], ...extra });
+  if (Sf) {
+    const X = v => cafPx(Sf, v, c.side), P = v => fmtP(X(v));
+    add('1', X(1), td, 'S 1 통과', `추세 진행 확정 · 1차 목표 1.618 (${P(1.618)})`);
+    add('1618', X(1.618), td, 'S 1.618 1차 목표 도달', `절반 익절 요망 · 다음 목표 2.618 (${P(2.618)})`);
+    add('2618', X(2.618), td, 'S 2.618 2차 목표 도달', `다음 목표 3 (${P(3)})`);
+    add('3', X(3), td, 'S 3 목표 도달', '완전 익절 구간');
+    add('b', X(1), od, 'S 1 복귀', '1 통과 뒤 되돌아옴 · 청산 권유 (남은 물량 포함)', { wait:!dn['1'] && !firedOnce.has(c.id + '~c1') });
+  }
+  add('x', c.a.p, od, '무효화', `진입가 ${fmtP(c.a.p)} ${td === 'down' ? '위' : '아래'}에서 봉 마감 · 가정 무효`, { basis:'close', tf:c.tf || S.tf });
+  return out;
+}
+function cafStage(c) {
+  const dn = { ...(c.cdone || {}) }, Sf = cafFib(c, 'S'), P = v => Sf ? fmtP(cafPx(Sf, v, c.side)) : '-';
+  let end = c.cend;
+  for (const k of ['1', '1618', '2618', '3', 'b', 'x']) if (firedOnce.has(c.id + '~c' + k)) { dn[k] = true; if ((k === 'x' || k === 'b') && !end) end = k; }   // 방금 울렸고 서버가 끄기 전
+  if (end === 'x') return '무효화됨 · 진입가를 넘어 봉 마감';
+  if (end === 'b') return '1 복귀 · 청산 권유';
+  if (!Sf) return 'S 피보가 없어 단계 알림 없음';
+  if (dn['3']) return '3 도달 · 완전 익절 구간';
+  if (dn['2618']) return `2.618 도달 · 다음 목표 3 (${P(3)})`;
+  if (dn['1618']) return `1.618 도달 · 절반 익절 · 다음 2.618 (${P(2.618)}) · 1 복귀 시 청산 권유`;
+  if (dn['1']) return `1 통과 · 1차 목표 1.618 (${P(1.618)}) · 1 복귀 시 청산 권유`;
+  return `진입 · S 1 (${P(1)}) 통과 대기`;
+}
+function cafDone(c, k) {                         // 단계 하나가 울림 → 기록, 무효화·청산 권유면 끝
+  c.cdone = c.cdone || {}; c.cdone[k] = true;
+  if (k === 'x' || k === 'b') c.cend = k;
+}
+// 만들기: CAF 버튼 → L → M → S 피보를 차례로 긋고 (이미 그린 것도 고를 수 있음) → A를 찍음
+const cafBar = $('cafBar');
+function cafStart() {
+  if (cafStep) { cafEnd(); return; }
+  cafLink = {}; cafStep = 'L'; cafGo();
+}
+function cafGo() {
+  fibToolPop(false);
+  setTool(cafStep === 'A' ? 'cafA' : 'fib');
+  cafBarShow();
+}
+function cafEnd() { cafStep = null; cafLink = {}; cafBarShow(); if (tool === 'cafA' || tool === 'fib') setTool('cursor'); }
+function cafNext() { cafStep = { L:'M', M:'S', S:'A' }[cafStep] || null; if (cafStep) cafGo(); else cafEnd(); }
+function cafGot(d) {                             // 피보 하나를 다 그렸을 때
+  if (!cafStep || cafStep === 'A' || !d || d.type !== 'fib') return;
+  d.id = d.id || newId(); cafLink[cafStep] = d.id; saveDrawings(); cafNext();
+}
+const cafOld = k => { for (let i = drawings.length - 1; i >= 0; i--) { const d = drawings[i]; if (d.type === 'fib' && fibSc(d) === k && !d.hide && !Object.values(cafLink).includes(d.id)) return d; } return null; };
+function cafBarShow() {
+  const b = cafBar; if (!b) return;
+  b.hidden = !cafStep; $('tCaf') && $('tCaf').setAttribute('aria-pressed', !!cafStep);
+  if (!cafStep) return;
+  const n = { L:1, M:2, S:3, A:4 }[cafStep];
+  if (cafStep === 'A') {
+    b.innerHTML = `<b>CAF ${n}/4</b><span>진입점 A를 찍으세요</span><button type="button" data-cside="short" aria-pressed="${cafSide === 'short'}">숏</button><button type="button" data-cside="long" aria-pressed="${cafSide === 'long'}">롱</button><button type="button" data-ccan>취소</button>`;
+  } else {
+    const old = cafOld(cafStep);
+    b.innerHTML = `<b>CAF ${n}/4</b><span>${fsOptName(cafStep, 0)} 피보를 그으세요</span>${old ? `<button type="button" data-cuse>그려 둔 ${fsOptName(cafStep, 0)} 쓰기</button>` : ''}<button type="button" data-cskip>건너뛰기</button><button type="button" data-ccan>취소</button>`;
+  }
+}
+cafBar.addEventListener('pointerdown', e => e.stopPropagation());
+cafBar.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.ccan != null) cafEnd();
+  else if (t.dataset.cskip != null) cafNext();
+  else if (t.dataset.cuse != null) { const d = cafOld(cafStep); if (d) { d.id = d.id || newId(); cafLink[cafStep] = d.id; saveDrawings(); cafNext(); } }
+  else if (t.dataset.cside) { cafSide = t.dataset.cside; cafBarShow(); }
+});
+function cafPlace(pt) {
+  const c = { type:'caf', id:newId(), a:{ t:pt.t, p:roundP(pt.p) }, side:cafSide, tf:S.tf, alert:{ ...ALERT_DEF, on:true }, cdone:{} };
+  for (const k of ['L', 'M', 'S']) if (cafLink[k]) c[k] = cafLink[k];
+  c.color = cafCol(c);
+  drawings.push(c); sel = drawings.length - 1; cafStep = null; cafLink = {}; cafBarShow(); setTool('cursor'); saveDrawings(); changed();
+}
+// 표: 피보 · 방향 · A 위치 (가격) · 확률, 그리고 종합
+let cafFold = false; try { cafFold = localStorage.getItem('okxcaff') === '1'; } catch {}
+let cafPanelHtml = '';
+function cafPanelRender() {
+  const el = $('cafPanel'); if (!el) return;
+  let c = sel >= 0 && drawings[sel] && drawings[sel].type === 'caf' ? drawings[sel] : null;
+  if (!c) for (let i = drawings.length - 1; i >= 0; i--) if (drawings[i].type === 'caf' && !drawings[i].hide) { c = drawings[i]; break; }
+  if (!c) { el.hidden = true; cafPanelHtml = ''; return; }
+  const R = cafCalc(c), sk = cafSideK(c), ci = drawings.indexOf(c), pc = v => v == null ? '' : Math.round(v) + '%';
+  let h = `<div class="cafh" data-cfold><b style="color:${cafCol(c)}">CAF · A ${sk}</b><span class="mute">${fmtP(c.a.p)}</span><span class="cafall">${R.all == null ? '' : '종합 ' + pc(R.all)}</span><button type="button" data-cset="${ci}" title="CAF 설정">⚙</button><span class="chev">${cafFold ? '˅' : '˄'}</span></div>`;
+  if (!cafFold) {
+    h += `<div class="cafsc"><table><thead><tr><th>피보</th><th>A 위치 (가격)</th><th>조정</th><th>${sk} 확률</th><th>0.382</th><th>0.5</th><th>0.618</th><th>1</th></tr></thead><tbody>`;
+    for (const r of R.rows) {
+      const nm = `<i class="dot" style="background:${FS_COL[r.k]}"></i>${r.f ? escH(fibTag(r.f)) : r.k}`;
+      if (!r.f) { h += `<tr class="off"><td>${nm}</td><td colspan="7">없음</td></tr>`; continue; }
+      const pos = r.v == null ? '-' : `${r.v.toFixed(2)} (${fmtP(c.a.p)})`;
+      const pr = r.pr != null ? pc(r.pr) : r.v > 1 ? '목표 구간' : '범위 밖';
+      const rt = r.v == null ? '-' : r.v > 1 ? '-' : r.v < 0 ? '100% 넘음' : Math.round((1 - r.v) * 100) + '%';
+      h += `<tr><td>${nm}</td><td>${pos}</td><td>${rt}</td><td class="pr">${pr}</td>${[0.382, 0.5, 0.618, 1].map(v => `<td class="lv">${fmtP(cafPx(r.f, v, c.side))}</td>`).join('')}</tr>`;
+    }
+    h += `<tr class="sum"><td colspan="3">종합 (큰 파동에 더 무게)</td><td class="pr">${R.all == null ? '-' : pc(R.all)}</td><td colspan="4"></td></tr></tbody></table></div>`;
+    const C = cafCfg();
+    h += `<div class="cafnote">${sk} 기준 자리: ${c.side === 'long' ? '저점 0 → 고점 1, 목표는 위' : '고점 0 → 저점 1, 목표는 아래'} · 가정 ${C.p1}% (0.382 이하) · ${C.p2}% (0.5) · ${C.p3}% (0.618 이상) · 조정 = 1 쪽 끝에서 되돌아온 비율 · 1 넘으면 목표 구간</div>`;
+    h += `<div class="cafst">${escH(cafStage(c))}${c.alert && c.alert.on ? '' : ' · 알림 꺼짐'}</div>`;
+    h += `<div class="cafst mute">무효화: ${c.tf || S.tf} 봉 마감이 진입가 ${R.want === 'down' ? '위' : '아래'}</div>`;
+  }
+  if (h === cafPanelHtml && !el.hidden) return;
+  cafPanelHtml = h; el.innerHTML = h; el.hidden = false;
+}
+$('cafPanel').addEventListener('pointerdown', e => e.stopPropagation());
+$('cafPanel').addEventListener('click', e => {
+  const s = e.target.closest('[data-cset]'); if (s) { openCaf(+s.dataset.cset); return; }
+  if (e.target.closest('[data-cfold]')) { cafFold = !cafFold; try { localStorage.setItem('okxcaff', cafFold ? '1' : '0'); } catch {} cafPanelHtml = ''; cafPanelRender(); }
+});
+// CAF 설정: 이 CAF의 방향·진입가·무효화 봉·알림, 모든 CAF 공통 확률 가정
+function openCaf(i) {
+  const c = drawings[i]; if (!c || c.type !== 'caf') return;
+  let side = c.side, on = !(c.alert && c.alert.on === false);
+  const C0 = cafCfg(), tfs = (S.tfList && S.tfList.length ? S.tfList : TF_DEF);
+  const chip = (attr, v, cur, t) => `<button type="button" class="fchip${v === cur ? ' on' : ''}" ${attr}="${v}">${t}</button>`;
+  const body = () => `<div class="fset2">
+    <div class="frow"><span class="flab">방향</span>${chip('data-cs', 'short', side, '숏')}${chip('data-cs', 'long', side, '롱')}</div>
+    <div class="frow"><span class="flab">진입가</span><input id="cEp" type="number" step="any" value="${c.a.p}" style="width:9em"></div>
+    <div class="frow"><span class="flab">무효화</span><select id="cTf">${tfs.map(t => `<option${t === (c.tf || S.tf) ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="hint">이 시간봉이 진입가를 넘어 마감하면 무효</span></div>
+    <div class="frow"><span class="flab">알림</span>${chip('data-con', '1', on ? '1' : '0', '켜기')}${chip('data-con', '0', on ? '1' : '0', '끄기')}<span class="hint">S 피보 기준 단계 알림 (화면·텔레그램)</span></div>
+    </div>
+    <h4 style="margin:14px 0 6px">확률 가정 (모든 CAF 공통)</h4>
+    <table class="caftbl"><tr><th>A 위치 (${side === 'long' ? '롱' : '숏'} 기준)</th><th>${side === 'long' ? '롱' : '숏'} 확률</th></tr>
+    <tr><td>0.382 이하</td><td><input id="cP1" type="number" min="0" max="100" value="${C0.p1}"> %</td></tr>
+    <tr><td>0.5</td><td><input id="cP2" type="number" min="0" max="100" value="${C0.p2}"> %</td></tr>
+    <tr><td>0.618 이상 ~ 1</td><td><input id="cP3" type="number" min="0" max="100" value="${C0.p3}"> %</td></tr></table>
+    <div class="frow" style="margin-top:8px"><span class="flab">가중치</span>L <input id="cWL" type="number" min="0" value="${C0.wL}" style="width:4em"> M <input id="cWM" type="number" min="0" value="${C0.wM}" style="width:4em"> S <input id="cWS" type="number" min="0" value="${C0.wS}" style="width:4em"></div>
+    <p class="hint">자리는 보는 방향 기준이에요. 롱은 저점 0 → 고점 1 (목표는 위), 숏은 고점 0 → 저점 1 (목표는 아래). 사이 값은 이어서 계산하고, 1을 넘으면 목표 구간이라 확률을 매기지 않아요. 종합은 가중치로 평균 내요.</p>`;
+  dlgOpen('CAF 설정', body(), {
+    click: e => {
+      const s = e.target.closest('[data-cs]'), o = e.target.closest('[data-con]'); if (!s && !o) return;
+      const keep = { ep:$('cEp').value, tf:$('cTf').value, p1:$('cP1').value, p2:$('cP2').value, p3:$('cP3').value, wL:$('cWL').value, wM:$('cWM').value, wS:$('cWS').value };
+      if (s) side = s.dataset.cs; if (o) on = o.dataset.con === '1';
+      $('dlgBody').innerHTML = body();
+      $('cEp').value = keep.ep; $('cTf').value = keep.tf; for (const k of ['p1', 'p2', 'p3']) $('cP' + k[1]).value = keep[k]; for (const k of ['wL', 'wM', 'wS']) $('cW' + k[1]).value = keep[k];
+    },
+    reset: () => { for (const [k, v] of Object.entries(CAF_DEF)) { const el = $(k[0] === 'p' ? 'cP' + k[1] : 'cW' + k[1]); if (el) el.value = v; } },
+    ok: () => {
+      if (c.lock && Math.abs(num($('cEp').value, c.a.p) - c.a.p) > 1e-9) toast('잠긴 CAF는 진입가를 바꿀 수 없어요', false);
+      else c.a.p = num($('cEp').value, c.a.p);
+      if (side !== c.side) { c.side = side; c.cdone = {}; delete c.cend; c.color = cafCol(c); }
+      c.tf = $('cTf').value; c.alert = { ...ALERT_DEF, ...(c.alert || {}), on };
+      const cl = (v, d) => Math.max(0, Math.min(100, num(v, d)));
+      S.show.caf = { p1:cl($('cP1').value, 70), p2:cl($('cP2').value, 50), p3:cl($('cP3').value, 30), wL:Math.max(0, num($('cWL').value, 50)), wM:Math.max(0, num($('cWM').value, 30)), wS:Math.max(0, num($('cWS').value, 20)) };
+      save(); saveDrawings(); changed();
+    },
+  });
+}
+
 // ---------- 개체 목록 (트레이딩뷰 object tree처럼): 눌러서 고르기, 눈으로 숨기기 (나에게만) ----------
 function othKey(d) { return d._by + ':' + d.id; }
 function othHidden(d) { return (S.show.hb || []).includes(d._by) || (S.show.ho || []).includes(othKey(d)); }
@@ -1330,6 +1524,7 @@ const toggleIn = (k, v) => { const a = new Set(S.show[k] || []); a.has(v) ? a.de
 function objName(d) {
   if (d.type === 'fib') return '피보나치 · ' + fibName(d);
   if (d.type === 'hline') return (d.ray ? '수평 레이 ' : '수평선 ') + fmtP(d.p);
+  if (d.type === 'caf') return `CAF · A ${cafSideK(d)} ${fmtP(d.a.p)}`;
   if (d.type === 'text') { const t = String(d.txt || '').split('\n')[0]; return '텍스트 · ' + ([...t].length > 14 ? [...t].slice(0, 14).join('') + '…' : t); }
   return { trend:'추세선', vline:'수직선', pen:'펜', range:'범위', path:'패스' }[d.type] || d.type;
 }
@@ -1420,7 +1615,7 @@ ov.addEventListener('pointerdown', e => {
     if (!target) return;
     const i = +target.dataset.i, d = drawings[i]; if (!d) return;
     const now = Date.now();
-    if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else if (d.type === 'text') openText(i); else openAlert(i); return; }
+    if (lastDown.i === i && now - lastDown.t < 400) { lastDown = {}; if (d.type === 'fib') openFib(i); else if (d.type === 'text') openText(i); else if (d.type === 'caf') openCaf(i); else openAlert(i); return; }
     lastDown = { i, t:now };
     sel = i; $('dColor').value = d.color || drawColor;
     if (d.lock) { e.preventDefault(); e.stopPropagation(); changed(); return; }   // 잠긴 그림: 고르기만 (옮기기 막음)
@@ -1430,6 +1625,7 @@ ov.addEventListener('pointerdown', e => {
     return;
   }
   const pt = V.pt(x, y);
+  if (tool === 'cafA') { e.preventDefault(); cafPlace(pt); return; }
   if (tool === 'path') {                                        // 패스: 누를 때마다 점 추가, 완료 버튼·더블클릭·Enter로 끝
     e.preventDefault();
     if (!pending || pending.type !== 'path') pending = { type:'path', pts:[], color:drawColor };
@@ -1446,15 +1642,15 @@ ov.addEventListener('pointerdown', e => {
     if (tool === 'hray') { pending = { type:'hline', ray:true, t:snapT(pt.t), p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (tool === 'hline') { pending = { type:'hline', p:pt.p, color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
     if (tool === 'vline') { pending = { type:'vline', t:snapT(pt.t), color:drawColor }; tdraw = { x, y, second:true }; changed(); return; }
-    if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); pending.fs = lastFs(); if (lastFn() > 0) pending.fn = lastFn(); fibToolPop(false); } tdraw = { x, y, second:false }; }
+    if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); if (cafStep && cafStep !== 'A') pending.fs = cafStep; else { pending.fs = lastFs(); if (lastFn() > 0) pending.fn = lastFn(); } fibToolPop(false); } tdraw = { x, y, second:false }; }
     else { pending.b = pt; tdraw = { x, y, second:true }; }             // 두 번째 점: 톡 누르고 끌어서 맞추기
     changed(); return;
   }
   if (tool === 'hray') { drawings.push({ type:'hline', ray:true, t:snapT(pt.t), p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (tool === 'hline') { drawings.push({ type:'hline', p:pt.p, color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
   if (tool === 'vline') { drawings.push({ type:'vline', t:snapT(pt.t), color:drawColor }); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); return; }
-  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); pending.fs = lastFs(); if (lastFn() > 0) pending.fn = lastFn(); fibToolPop(false); } changed(); return; }
-  pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor');
+  if (!pending) { pending = { type:tool, a:pt, b:{ ...pt }, color:drawColor }; if (tool === 'fib') { pending.fib = fibTemplate(); if (cafStep && cafStep !== 'A') pending.fs = cafStep; else { pending.fs = lastFs(); if (lastFn() > 0) pending.fn = lastFn(); } fibToolPop(false); } changed(); return; }
+  pending.b = pt; drawings.push(pending); pending = null; sel = drawings.length - 1; saveDrawings(); setTool('cursor'); cafGot(drawings[sel]);
 });
 let pickTouch = false;
 window.addEventListener('pointermove', e => {
@@ -1480,7 +1676,7 @@ window.addEventListener('pointermove', e => {
   if (d.type === 'hline') { d.p = o.p + dp; if (d.ray) d.t = snapT(idxToT(tToIdx(o.t) + di)); }
   else if (d.type === 'vline') d.t = snapT(idxToT(tToIdx(o.t) + di));
   else if (d.type === 'pen') d.pts = o.pts.map(mv);
-  else if (d.type === 'text') d.a = mv(o.a);
+  else if (d.type === 'text' || d.type === 'caf') d.a = mv(o.a);
   else if (d.type === 'path') { if (dragD.h && dragD.h[0] === 'p') { const k = +dragD.h.slice(1); d.pts = o.pts.slice(); d.pts[k] = V.pt(x, y); } else d.pts = o.pts.map(mv); }
   else if (dragD.h === 'a') d.a = V.pt(x, y);
   else if (dragD.h === 'b') d.b = V.pt(x, y);
@@ -1500,7 +1696,7 @@ window.addEventListener('pointerup', e => {
     guide = null;
     if (tdraw.second || moved) {
       const d = pending; pending = null; tdraw = null;
-      drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
+      drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor'); cafGot(d);
     } else { tdraw = null; changed(); }                    // 끌지 않고 톡: 두 번째 점을 톡 찍으면 완성
     return;
   }
@@ -1516,7 +1712,7 @@ document.addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { e.preventDefault(); deleteSel(); }
   if ((e.key === 'Enter' || e.key === 'Escape') && pending && pending.type === 'path') { e.preventDefault(); finishPath(); return; }
-  if (e.key === 'Escape') { if (pickMode) { endPick(null); return; } sel = -1; setTool('cursor'); }
+  if (e.key === 'Escape') { if (pickMode) { endPick(null); return; } if (cafStep) { cafEnd(); return; } sel = -1; setTool('cursor'); }
 });
  
 // ---------- 설정 대화상자 (지표 설정, 피보나치 설정) ----------
@@ -1755,6 +1951,7 @@ function alertTargets() {
       const T = A.tp; if (T && T.on) for (const [k, v, txt] of [['h', T.half, '💰 반익'], ['f', T.full, '✅ 완전 익절']]) if (v > 0)   // 목표 방향으로 넘으면 한 번
         out.push({ id:d.id + '~' + k, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, v) }, label:`피보 ${fibName(d)} ${v} ${txt}`, dir:fibDir(d), once:true, tpk:k, done:!!T[k + 'Done'] });
     }
+    else if (d.type === 'caf') out.push(...cafTargets(d));
     else if (d.type === 'trend' || d.type === 'hline') out.push({ id:d.id, d, A, kind:d.type, line:d, label:d.type === 'hline' ? (d.ray ? '수평 레이' : '수평선') : '추세선' });
   }
   return out;
@@ -1768,14 +1965,14 @@ let syncMsg = '';
 function syncAlerts() {
   if (!user || !sbc) return;
   const inst = S.inst, uid0 = user.id, T = v => v == null ? null : Math.round(v);
-  const rows = alertTargets().map(({ id, d, A, kind, line, label, dir, once, done }) => ({
+  const rows = alertTargets().map(({ id, d, A, kind, line, label, dir, once, done, memo, basis, tf }) => ({
     user_id:uid0, id, inst, kind, label,
     a_t:kind === 'trend' ? T(d.a.t) : null, a_p:kind === 'trend' ? d.a.p : null,
     b_t:kind === 'trend' ? T(d.b.t) : null, b_p:kind === 'trend' ? d.b.p : null,
     p:kind === 'trend' ? null : line.p, ext_r:kind === 'trend' && !!d.extR,
-    dir:dir || (['up', 'down'].includes(A.dir) ? A.dir : 'any'), basis:A.basis === 'close' ? 'close' : 'price',
-    tf:A.tf || null, repeat:!once && A.repeat === 'every' ? 'every' : 'once',
-    memo:String(A.memo || '').slice(0, 80), enabled:!!A.on && !done, shared:!!d.shared || !!A.share }));
+    dir:dir || (['up', 'down'].includes(A.dir) ? A.dir : 'any'), basis:(basis || A.basis) === 'close' ? 'close' : 'price',
+    tf:tf || A.tf || null, repeat:!once && A.repeat === 'every' ? 'every' : 'once',
+    memo:String(memo != null ? memo : A.memo || '').slice(0, 80), enabled:!!A.on && !done, shared:!!d.shared || !!A.share }));
   clearTimeout(syncTimers.get(inst));
   syncTimers.set(inst, setTimeout(async () => {
     syncTimers.delete(inst);
@@ -1812,6 +2009,11 @@ async function pullServerState() {
   const on = new Map();                               // 그림마다: 서버에서 하나라도 켜져 있으면 켜짐
   for (const l of data) {
     const [id, k] = String(l.id).split('~');
+    if (k && k[0] === 'c') {                          // CAF 단계: 서버가 울리고 껐으면 지난 단계로 기록
+      const c = drawings.find(x => x.id === id && x.type === 'caf'); const s = k.slice(1);
+      if (c && !l.enabled && !(c.cdone || {})[s] && !c.cend && c.alert && c.alert.on) { cafDone(c, s); ch = true; }
+      continue;
+    }
     if (k === 'h' || k === 'f') {                     // 익절 알람: 울리고 꺼졌으면 다시 켜지지 않게 표시
       const d = drawings.find(x => x.id === id); if (d && d.alert && d.alert.tp && !l.enabled && !d.alert.tp[k + 'Done']) { d.alert.tp[k + 'Done'] = true; ch = true; }
       continue;
@@ -1848,7 +2050,7 @@ function initAlerts() {
   for (const d of drawings) if (d.alert) d.id = d.id || newId();
   for (const x of alertTargets()) {
     if (!x.A.on) continue;
-    const k = x.A.basis === 'close' ? candles[n - 2] : candles[n - 1];   // 마지막 마감 봉 / 현재가
+    const k = (x.basis || x.A.basis) === 'close' ? candles[n - 2] : candles[n - 1];   // 마지막 마감 봉 / 현재가
     if (!k) continue;
     const l = lineAt(x.line, k.t); if (l == null) continue;
     const s = sideOf(k.c, l); if (s) aState.set(x.id, s);
@@ -1858,14 +2060,19 @@ function checkAlerts(k) {
   for (const x of alertTargets()) {
     const A = x.A; if (!A.on || x.done) continue;
     if (user && firedOnce.has(x.id)) continue;
-    if (A.basis === 'close' && (!k.x || A.tf !== S.tf)) continue;
+    if ((x.basis || A.basis) === 'close' && (!k.x || (x.tf || A.tf) !== S.tf)) continue;
     const l = lineAt(x.line, k.t); if (l == null) continue;
     const s = sideOf(k.c, l); if (!s) continue;
     const prev = aState.get(x.id); aState.set(x.id, s);
-    if (prev === undefined || prev === s) continue;
+    if (prev === undefined || prev === s || x.wait) continue;
     const up = s > prev;
     const dir = x.dir || A.dir;
     if ((dir === 'up' && !up) || (dir === 'down' && up)) continue;
+    if (x.cafk) {                                            // CAF 단계 알림: 한 번만 (로그인 상태면 서버가 텔레그램 보내고 끔)
+      fireAlert(x, up, k.c, l, k);
+      if (user) { firedOnce.add(x.id); setTimeout(pullServerState, 90000); } else { cafDone(x.d, x.cafk); writeLocal(); }
+      changed(); continue;
+    }
     if (x.tpk) {                                             // 익절 알림: 한 번만 (로그인 상태면 서버가 보내고 끔)
       fireAlert(x, up, k.c, l, k);
       if (user) { firedOnce.add(x.id); setTimeout(pullServerState, 90000); } else { A.tp[x.tpk + 'Done'] = true; writeLocal(); changed(); }
@@ -1887,9 +2094,10 @@ function nowText() { const d = new Date(); return `${d.getFullYear()}-${pad2(d.g
 async function fireAlert(x, up, price, line, k) {
   const d = x.d, what = x.label;
   const title = `${S.inst} ${S.tf} ${what} ${up ? '위로 돌파' : '아래로 이탈'}`;
-  const text = `${S.inst} ${S.tf} ${what}${d.alert.basis === 'close' ? ' (봉 마감 기준)' : ''}\n${up ? '위로 돌파 🟢⬆' : '아래로 이탈 🔴⬇'}\n가격 ${fmtP(price)} / 선 ${fmtP(line)}`
-    + (d.alert.memo ? `\n메모: ${d.alert.memo}` : '') + `\n시각 ${nowText()}`;
-  toast(title + ` · ${fmtP(price)}`, up);
+  const memo = x.memo != null ? x.memo : d.alert.memo;
+  const text = `${S.inst} ${S.tf} ${what}${(x.basis || d.alert.basis) === 'close' ? ' (봉 마감 기준)' : ''}\n${up ? '위로 돌파 🟢⬆' : '아래로 이탈 🔴⬇'}\n가격 ${fmtP(price)} / 선 ${fmtP(line)}`
+    + (memo ? `\n메모: ${memo}` : '') + `\n시각 ${nowText()}`;
+  toast(x.cafk ? `${what} · ${memo}` : title + ` · ${fmtP(price)}`, up);
   beep();
   let res;
   if (user) res = tgLink && tgLink.linked ? '서버가 텔레그램 발송 (1분 안에)' : '텔레그램 미연결';

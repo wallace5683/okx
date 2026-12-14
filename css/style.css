@@ -431,3 +431,30 @@ body.touch #legend .fold{height:28px;min-width:30px}
 @media(max-width:600px){body.touch #legend button{width:28px;height:26px}#legend .lg{font-size:12px}}
 #legend .ft,body.touch #legend .ft{width:auto;min-width:0}
 body.touch #legend .lg{background:rgba(14,17,22,.6)}
+/* CAF: 만들기 안내 막대 + A 위치·확률 표 */
+.tools .tcaf span{font:600 10px/1 system-ui,sans-serif;letter-spacing:.02em}
+.cafBar b{font-weight:600;color:var(--accent)}
+.cafBar [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#cafPanel{position:absolute;left:56px;bottom:64px;z-index:5;background:rgba(14,17,22,.92);border:1px solid var(--line);border-radius:8px;font:12px/1.4 system-ui,sans-serif;color:var(--ink);max-width:calc(100% - 120px);box-shadow:0 6px 18px rgba(0,0,0,.4)}
+#cafPanel[hidden]{display:none}
+#cafPanel .cafh{display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer;user-select:none}
+#cafPanel .cafh .cafall{margin-left:auto;font-weight:600}
+#cafPanel .cafh button{background:none;border:0;color:var(--mute);cursor:pointer;font-size:13px;padding:0 2px}
+#cafPanel .chev{color:var(--mute)}
+#cafPanel .mute{color:var(--mute)}
+#cafPanel table{border-collapse:collapse;margin:0 8px;font-variant-numeric:tabular-nums}
+#cafPanel th{font-weight:400;color:var(--mute);text-align:left;padding:2px 10px 2px 0;border-bottom:1px solid var(--line)}
+#cafPanel td{padding:3px 10px 3px 0;white-space:nowrap}
+#cafPanel td.pr{text-align:right;font-weight:600}
+#cafPanel tr.off td{color:var(--mute)}
+#cafPanel tr.sum td{border-top:1px solid var(--line);color:var(--mute)}
+#cafPanel tr.sum td.pr{color:var(--ink)}
+#cafPanel .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
+#cafPanel .cafnote{padding:4px 8px 0;color:var(--mute);font-size:11px;max-width:330px}
+#cafPanel .cafst{padding:4px 8px}
+#cafPanel .cafst:last-child{padding-bottom:7px}
+.caftbl{border-collapse:collapse}.caftbl th,.caftbl td{padding:4px 12px 4px 0;text-align:left}.caftbl th{font-weight:400;color:var(--mute)}.caftbl input{width:4.5em;background:#0e1116;color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:16px}
+@media(max-width:600px){#cafPanel{left:6px;bottom:58px;font-size:11px;max-width:calc(100% - 12px)}#cafPanel .cafnote{display:none}}
+#cafPanel .cafsc{overflow-x:auto;max-width:100%}
+#cafPanel td.lv{color:var(--mute)}
+#cafPanel th:nth-child(n+5){text-align:right}#cafPanel td.lv{text-align:right}
