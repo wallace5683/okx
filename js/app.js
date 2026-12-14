@@ -1051,6 +1051,7 @@ function shapeSVG(d, i, V, preview) {
     out += `<circle cx="${x}" cy="${y}" r="${on ? 7 : 5.5}" fill="${c}" stroke="#0e1116" stroke-width="1.5"/>`;
     const lab = d.lab === 'none' ? '' : d.lab === 'price' ? fmtP(d.a.p) : `A ${sh ? '숏' : '롱'} ${fmtP(d.a.p)}`;
     if (lab) out += `<text class="dtext" x="${x + 9}" y="${y + (sh ? -9 : 18)}" fill="${c}" style="font-size:12px">${lab}</text>`;
+    out += cafStagesSVG(d, V, c);
     if (!preview) out += `<circle class="hitfill" data-i="${i}" cx="${x}" cy="${y}" r="${touchUI ? 18 : 10}"/>`;
     return out;
   }
@@ -1408,6 +1409,23 @@ function cafTargets(c) {
   add('x', c.a.p, od, '무효화', `진입가 ${fmtP(c.a.p)} ${td === 'down' ? '위' : '아래'}에서 봉 마감 · 가정 무효`, { basis:'close', tf:c.tf || S.tf });
   return out;
 }
+// 차트에 단계 알림 레벨 표시: S 피보의 그 레벨 자리에 짧은 선 + "1.618 돌파 · 절반 익절 권유 (가격)", 울린 단계는 흐리게. d.stv === 0 이면 숨김
+function cafStagesSVG(c, V, col) {
+  const Sf = cafFib(c, 'S'); if (!Sf || c.stv === 0) return '';
+  const g = V.g, R = g.x + g.width, dn = { ...(c.cdone || {}) }, T = cafTg();
+  for (const x of T) if (firedOnce.has(c.id + '~c' + cafTk(x))) dn[cafTk(x)] = true;
+  const by = new Map(); for (const x of T) { const k = String(x.v); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const x0 = Math.max(g.x, Math.max(V.X(Sf.a.t), V.X(Sf.b.t)));
+  let out = '';
+  for (const [k, xs] of by) {
+    const y = V.Y(cafPx(Sf, +k, c.side)); if (y < g.y || y > g.y + g.height) continue;
+    const done = c.cend || xs.every(x => dn[cafTk(x)]);
+    const txt = `${k} ` + xs.map(x => `${x.w === 't' ? '돌파' : '복귀'} · ${x.m || '알림'}`).join('  |  ') + `  (${fmtP(cafPx(Sf, +k, c.side))})`;
+    out += `<g opacity="${done ? 0.35 : 0.9}"><line x1="${Math.min(x0, R - 60)}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="1" stroke-dasharray="1 3"/>`
+      + `<text class="cafst" x="${R - 6}" y="${y - 4}" text-anchor="end" fill="${col}">${escH(txt)}</text></g>`;
+  }
+  return out;
+}
 function cafStage(c) {
   const dn = { ...(c.cdone || {}) }, Sf = cafFib(c, 'S'), P = v => Sf ? fmtP(cafPx(Sf, v, c.side)) : '-', T = cafTg();
   for (const k of ['x', ...T.map(cafTk)]) if (firedOnce.has(c.id + '~c' + k)) dn[k] = true;   // 방금 울렸고 서버가 끄기 전
@@ -1486,7 +1504,7 @@ function cafPanelRender() {
   if (!c && S.show.oth !== 0) try { for (let i = others.length - 1; i >= 0; i--) if (others[i].type === 'caf' && !othHidden(others[i])) { c = others[i]; break; } } catch {}   // 내 것이 없으면 공유받은 CAF
   if (!c) { el.hidden = true; cafPanelHtml = ''; return; }
   const R = cafCalc(c), sk = cafSideK(c), ci = drawings.indexOf(c), pc = v => v == null ? '' : Math.round(v) + '%';
-  let h = `<div class="cafh" data-cfold><b style="color:${cafCol(c)}">CAF · A ${sk}</b><span class="mute">${fmtP(c.a.p)}</span>${c._by ? `<span class="mute">· ${escH(nameOf(c._by))}</span>` : ''}<span class="cafall">${R.all == null ? '' : '종합 ' + pc(R.all)}</span>${c._by ? '' : `<button type="button" data-cset="${ci}" title="CAF 설정">⚙</button>`}<span class="chev">${cafFold ? '˅' : '˄'}</span></div>`;
+  let h = `<div class="cafh" data-cfold><b style="color:${cafCol(c)}">CAF · A ${sk}</b><span class="mute">${fmtP(c.a.p)}</span>${c._by ? `<span class="mute">· ${escH(nameOf(c._by))}</span>` : ''}<span class="cafall">${R.all == null ? '' : '종합 ' + pc(R.all)}</span>${c._by ? '' : `<button type="button" data-cstv="${ci}" title="차트에 단계 알림 레벨 보이기/숨기기">${EYE(c.stv !== 0)}</button><button type="button" data-cset="${ci}" title="CAF 설정">⚙</button>`}<span class="chev">${cafFold ? '˅' : '˄'}</span></div>`;
   if (!cafFold) {
     h += `<div class="cafsc"><table><thead><tr><th>피보</th><th>A 위치 (가격)</th><th>조정</th><th>${sk} 확률</th><th>0.382</th><th>0.5</th><th>0.618</th><th>1</th></tr></thead><tbody>`;
     for (const r of R.rows) {
@@ -1509,6 +1527,7 @@ function cafPanelRender() {
 $('cafPanel').addEventListener('pointerdown', e => e.stopPropagation());
 $('cafPanel').addEventListener('click', e => {
   const s = e.target.closest('[data-cset]'); if (s) { openCaf(+s.dataset.cset); return; }
+  const v = e.target.closest('[data-cstv]'); if (v) { const d = drawings[+v.dataset.cstv]; if (d) { if (d.stv === 0) delete d.stv; else d.stv = 0; saveDrawings(); changed(); } return; }
   if (e.target.closest('[data-cfold]')) { cafFold = !cafFold; try { localStorage.setItem('okxcaff', cafFold ? '1' : '0'); } catch {} cafPanelHtml = ''; cafPanelRender(); }
 });
 // CAF 설정: 이 CAF의 방향·진입가·무효화 봉·알림, 모든 CAF 공통 확률 가정
@@ -1517,7 +1536,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
   const C0 = cafCfg(), tfs = (S.tfList && S.tfList.length ? S.tfList : TF_DEF);
   const m = { side:c.side, ep:c.a.p, tf:c.tf || S.tf, on:!(c.alert && c.alert.on === false), tg:cafTg().map(x => ({ ...x })),
     p1:C0.p1, p2:C0.p2, p3:C0.p3, wL:C0.wL, wM:C0.wM, wS:C0.wS,
-    color:c.color || cafCol(c), w:c.w || 1, ls:c.ls || '', ext:c.ext || 'R', lab:c.lab || 'full' };
+    color:c.color || cafCol(c), stv:c.stv === 0 ? 0 : 1, w:c.w || 1, ls:c.ls || '', ext:c.ext || 'R', lab:c.lab || 'full' };
   let tab = 'pos';
   const seg = (attr, cur, opts) => `<span class="seg">${opts.map(([v, t]) => `<button type="button" ${attr}="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`).join('')}</span>`;
   const row = (lab, html, hint) => `<div class="cfr"><span class="cfl">${lab}</span><span class="cfc">${html}${hint ? `<span class="cfh">${hint}</span>` : ''}</span></div>`;
@@ -1536,6 +1555,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
       + row('굵기', seg('data-cw', m.w, [[1, '1'], [2, '2'], [3, '3'], [4, '4']]))
       + row('선 모양', seg('data-cl', m.ls, [['', '실선'], ['dash', '파선'], ['dot', '점선']]))
       + row('라벨', seg('data-cb', m.lab, [['full', '방향 · 가격'], ['price', '가격'], ['none', '숨김']]))
+      + row('단계 레벨', seg('data-cv', m.stv, [[1, '표시'], [0, '숨김']]), '알림 탭의 레벨을 S 피보 위에 표시')
       + `<p class="hint">기본값으로 저장하면 새로 찍는 A에 이 스타일이 쓰입니다 (색은 ${sk()} 색으로 저장).</p>`,
     prob: () => `<table class="caftbl"><tr><th>A 위치 (${sk()} 기준)</th><th>${sk()} 확률</th></tr>`
       + `<tr><td>0.382 이하</td><td><input id="cP1" type="number" min="0" max="100" value="${m.p1}"> %</td></tr>`
@@ -1564,7 +1584,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
       else if (D.con != null) m.on = D.con === '1';
       else if (D.tgadd != null) m.tg.push({ v:1, w:'o', m:'', e:0 });
       else if (D.tgdel != null) m.tg.splice(+D.tgdel, 1);
-      else if (D.cx) m.ext = D.cx; else if (D.cw) m.w = +D.cw; else if (D.cl != null) m.ls = D.cl; else if (D.cb) m.lab = D.cb;
+      else if (D.cv != null) m.stv = +D.cv; else if (D.cx) m.ext = D.cx; else if (D.cw) m.w = +D.cw; else if (D.cl != null) m.ls = D.cl; else if (D.cb) m.lab = D.cb;
       else return;
       redraw();
     },
@@ -1583,6 +1603,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
       if (m.side !== c.side) { c.side = m.side; c.cdone = {}; delete c.cend; }
       c.tf = m.tf; c.alert = { ...ALERT_DEF, ...(c.alert || {}), on:m.on };
       c.color = m.color; if (m.w > 1) c.w = m.w; else delete c.w; if (m.ls) c.ls = m.ls; else delete c.ls;
+      if (m.stv === 0) c.stv = 0; else delete c.stv;
       if (m.ext === 'N') c.ext = 'N'; else delete c.ext; if (m.lab !== 'full') c.lab = m.lab; else delete c.lab;
       const cl = (x, d) => Math.max(0, Math.min(100, num(x, d)));
       S.show.caf = { tg:m.tg.filter(x => String(x.v).trim() !== '' && isFinite(+x.v)).map(x => ({ v:+x.v, w:x.w === 'o' ? 'o' : 't', m:String(x.m || '').trim().slice(0, 30), e:x.e ? 1 : 0 })),
