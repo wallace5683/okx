@@ -1388,12 +1388,15 @@ fibToolMark();
 
 // ---------- 피보 단계 알림: 레벨 · 돌파/복귀 · 메시지 · 종료 (피보 알람 창에서 입력) ----------
 // 돌파 = 피보 목표 방향(1 넘어가는 쪽)으로 레벨을 지날 때, 복귀 = 반대쪽으로 지날 때. 종료 단계가 울리면 이 피보의 나머지 단계도 멈춤
+// 조건: t 돌파 (목표 방향) · o 복귀 (반대) · u 상승 (위로 지날 때) · d 하락 (아래로) · a 자동 (어느 쪽이든 닿으면)
+const RULE_W = { t:'돌파', o:'복귀', u:'상승', d:'하락', a:'자동' };
+const ruleW = x => RULE_W[x.w] || '돌파';
 const RULES_DEF = [{ v:1, w:'t', m:'추세 진행 확정' }, { v:1.618, w:'t', m:'절반 익절 권유' }, { v:2, w:'t', m:'전량 청산 권유', e:1 }, { v:1, w:'o', m:'청산 권유 (남은 물량 포함)', e:1 }];
 const ruleKey = x => 'r' + x.w + (x.e ? 'e' : '') + x.v;            // 서버 알림 id: <피보id>~c<키> (종료 단계면 서버가 나머지를 끔)
-const normRules = t => (Array.isArray(t) ? t : []).filter(x => x && String(x.v).trim() !== '' && isFinite(+x.v)).map(x => ({ v:+x.v, w:x.w === 'o' ? 'o' : 't', m:String(x.m || '').trim().slice(0, 40), e:x.e ? 1 : 0 }));
+const normRules = t => (Array.isArray(t) ? t : []).filter(x => x && String(x.v).trim() !== '' && isFinite(+x.v)).map(x => ({ v:+x.v, w:RULE_W[x.w] ? x.w : 't', m:String(x.m || '').trim().slice(0, 40), e:x.e ? 1 : 0 }));
 const rulesTpl = () => { const t = normRules(S.show.frt); return t.length ? t : RULES_DEF.map(x => ({ ...x })); };
 const fibRules = A => A && A.rOn ? normRules(A.rules) : [];
-function ruleDone(d, k) { const A = d.alert; if (!A) return; A.rdone = A.rdone || {}; A.rdone[k] = true; if (/^r[to]e/.test(k)) A.rend = k; }
+function ruleDone(d, k) { const A = d.alert; if (!A) return; A.rdone = A.rdone || {}; A.rdone[k] = true; if (/^r[touda]e/.test(k)) A.rend = k; }
 function ruleFired(d) {                          // 울린 단계 (서버가 끄기 전 방금 울린 것 포함)
   const A = d.alert || {}, dn = { ...(A.rdone || {}) };
   for (const x of fibRules(A)) if (firedOnce.has(d.id + '~c' + ruleKey(x))) dn[ruleKey(x)] = true;
@@ -1405,8 +1408,8 @@ function ruleTargets(d) {
     const k = ruleKey(x); if (seen.has(k)) continue; seen.add(k);
     const ms = T.filter(y => ruleKey(y) === k).map(y => y.m).filter(Boolean).join(' / ');    // 같은 레벨·조건 줄은 메시지를 합침
     const nx = x.w === 't' ? T.filter(y => y.w === 't' && y.v > x.v).sort((a, b) => a.v - b.v)[0] : null;
-    out.push({ id:d.id + '~c' + k, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, x.v) }, label:`피보 ${fibName(d)} ${x.v} ${x.w === 't' ? '돌파' : '복귀'}`,
-      memo:(ms || '알림') + (nx ? ` · 다음 ${nx.v} (${fmtP(fibPrice(d, nx.v))})` : ''), dir:x.w === 't' ? td : od, once:true, basis:'price', rk:k, on:true, done:!!A.rend || !!dn[k] });
+    out.push({ id:d.id + '~c' + k, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, x.v) }, label:`피보 ${fibName(d)} ${x.v} ${ruleW(x)}`,
+      memo:(ms || '알림') + (nx ? ` · 다음 ${nx.v} (${fmtP(fibPrice(d, nx.v))})` : ''), dir:{ t:td, o:od, u:'up', d:'down', a:'any' }[x.w] || td, once:true, basis:'price', rk:k, on:true, done:!!A.rend || !!dn[k] });
   }
   return out;
 }
@@ -1422,7 +1425,7 @@ function ruleSVG(d, V) {
     const p = fibPrice(d, +k), y = V.Y(p); if (y < g.y || y > g.y + g.height) continue;
     const lv = F.levels.find(l => Math.abs(l.v - +k) < 1e-9), col = esc(fsUni(d) || !lv ? fibUC(d) : lv.c);
     const done = end || xs.every(x => dn[ruleKey(x)]);
-    const part = xs.map(x => `<tspan${!done && dn[ruleKey(x)] ? ' fill-opacity="0.4"' : ''}>${escH(`${x.w === 't' ? '돌파' : '복귀'} · ${x.m || '알림'}`)}</tspan>`).join('<tspan>  |  </tspan>');
+    const part = xs.map(x => `<tspan${!done && dn[ruleKey(x)] ? ' fill-opacity="0.4"' : ''}>${escH(`${ruleW(x)} · ${x.m || '알림'}`)}</tspan>`).join('<tspan>  |  </tspan>');
     out += `<g opacity="${done ? 0.35 : 0.95}"><line x1="${Math.min(x0, R - 60)}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="1" stroke-dasharray="1 3"/>`
       + `<text class="cafst" x="${R - 6}" y="${y - 4}" text-anchor="end" fill="${col}">${escH(k)} ${part}  (${fmtP(p)})</text></g>`;
   }
@@ -2157,7 +2160,7 @@ $('dlgBody').addEventListener('click', e => {
 function rulesTable(rs) {
   return `<table class="caftbl" id="cTg"><colgroup><col class="c1"><col class="c2"><col><col class="c4"><col class="c5"></colgroup><tr><th>레벨</th><th>조건</th><th>메시지</th><th title="이 알림이 울리면 이 피보의 나머지 단계 알림도 멈춤">종료</th><th></th></tr>`
     + rs.map((x, k) => `<tr><td><input type="number" step="any" data-tgv="${k}" value="${escH(String(x.v))}"></td>`
-      + `<td><select data-tgw="${k}"><option value="t"${x.w !== 'o' ? ' selected' : ''}>돌파</option><option value="o"${x.w === 'o' ? ' selected' : ''}>복귀</option></select></td>`
+      + `<td><select data-tgw="${k}">${Object.entries(RULE_W).map(([w, t]) => `<option value="${w}"${(RULE_W[x.w] ? x.w : 't') === w ? ' selected' : ''}>${t}</option>`).join('')}</select></td>`
       + `<td><input type="text" maxlength="40" data-tgm="${k}" value="${escH(x.m || '')}" placeholder="보낼 메시지"></td>`
       + `<td class="cc"><input type="checkbox" data-tge="${k}"${x.e ? ' checked' : ''}></td><td><button type="button" class="fdel" data-tgdel="${k}" title="지우기">✕</button></td></tr>`).join('')
     + `</table><button type="button" class="cadd" data-tgadd>+ 알림 추가</button>`;
@@ -2172,11 +2175,11 @@ function rulesRead() {
 }
 function rulesBlock(d, A) {
   const rs = Array.isArray(A.rules) && A.rules.length ? A.rules : rulesTpl(), dn = ruleFired(d);
-  const fired = fibRules(A).filter(x => dn[ruleKey(x)]).map(x => `${x.v} ${x.w === 't' ? '돌파' : '복귀'}`);
+  const fired = fibRules(A).filter(x => dn[ruleKey(x)]).map(x => `${x.v} ${ruleW(x)}`);
   return `<div class="cpane" style="min-height:0"><div class="frow"><label class="ck"><input type="checkbox" id="rOn" ${A.rOn ? 'checked' : ''}> 단계 알림 사용</label>
       <label class="ck"><input type="checkbox" id="rShow" ${A.rshow === 0 ? '' : 'checked'}> 차트에 표시</label></div>
     <div id="rTbl">${rulesTable(rs)}</div>
-    <p class="hint">돌파: 목표 방향(${fibDir(d) === 'up' ? '위' : '아래'})으로 레벨을 지날 때 · 복귀: 반대로 지날 때 · 각각 한 번 · 종료: 울리면 이 피보의 나머지 단계 알림도 멈춤<br>
+    <p class="hint">돌파: 목표 방향(${fibDir(d) === 'up' ? '위' : '아래'})으로 레벨을 지날 때 · 복귀: 반대로 지날 때 · 상승/하락: 위로/아래로 지날 때 · 자동: 어느 쪽이든 닿으면 · 각각 한 번 · 종료: 울리면 이 피보의 나머지 단계 알림도 멈춤<br>
     울린 단계는 차트에서 흐리게 보입니다${fired.length ? ` (지금 울린 단계: ${escH(fired.join(', '))})` : ''}. 표를 바꾸고 확인하면 처음부터 다시 감시해요.</p></div>`;
 }
 function alertForm(d, A) {
