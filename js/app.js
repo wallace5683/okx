@@ -155,6 +155,8 @@ function buildToggles() {
 // 글자 크기 (설정 ▾ → 화면): 차트 위 글자(피보 라벨, CAF 단계 레벨, 이름표 등), 가격·시간 축, 지표 목록, CAF 표
 const FZ_OPTS = [[0.9, '작게'], [1, '보통'], [1.15, '크게'], [1.3, '아주 크게']];
 const FZ = () => { const v = +(S.show && S.show.fz); return FZ_OPTS.some(o => o[0] === v) ? v : 1; };
+const FZ_SEL = (id, v) => `<select id="${id}"><option value="0">공통 크기</option>${FZ_OPTS.map(([x, t]) => `<option value="${x}"${+v === x ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+const fzOf = v => FZ_OPTS.some(o => o[0] === +v) ? +v : 0;     // 따로 정한 크기 (0 = 공통 크기를 따름)
 const applyFz = () => document.documentElement.style.setProperty('--fz', FZ());
 applyFz();
 $('toggles').addEventListener('click', e => {
@@ -207,7 +209,7 @@ function buildLegend() {
   const open = !!S.show.lg;
   const split = l => { const k = l.indexOf(' '); return k < 0 ? [l, ''] : [l.slice(0, k), l.slice(k + 1)]; };
   const ic = (k, on, setBtn) => `<span class="ic"><button type="button" data-eye="${k}" title="${on ? '숨기기' : '보이기'}">${EYE(on)}</button>${setBtn ? `<button type="button" data-set="${k}" title="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>` : ''}</span>`;
-  el.innerHTML = (open ? GROUPS().map(([k, label, col]) => { const [nm, val] = split(label); return `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}">
+  el.innerHTML = (open ? GROUPS().map(([k, label, col]) => { const [nm, val] = split(label); const fzk = fzOf((S.ind.fz || {})[k]); return `<div class="lg${S.show[k] ? '' : ' off'}" data-g="${k}"${fzk ? ` style="font-size:${12 * fzk}px"` : ''}>
       <i class="sw" style="background:${col}"></i><span class="nm">${nm}</span><span class="val">${val}</span>${ic(k, !!S.show[k], true)}</div>`; }).join('')
       + `<div class="lg fibrow"><i class="sw" style="background:#9aa4b2"></i><span class="nm">피보나치</span><span class="fl">${FS_KEYS.map(k => `<button type="button" class="ft${S.show['f' + k] !== 0 ? ' on' : ''}" data-fsc="${k}" title="${FS_NAME[k]} 보이기/숨기기"><i class="dot" style="background:${FS_COL[k]}"></i>${fsShort(k)}</button>`).join('')}<span class="vsep"></span><button type="button" class="ft${S.show.ftag !== 0 ? ' on' : ''}" data-ftag="1" title="피보 라벨 보이기/숨기기">라벨</button></span></div>`
       + (user && others.length ? `<div class="lg oth${S.show.oth !== 0 ? '' : ' off'}" data-oth="1"><i class="sw" style="background:#9aa4b2"></i><span class="nm">공유 드로잉</span><span class="val">${others.length}</span><span class="ic"><button type="button" data-oth="1" title="다른 사람이 공유한 드로잉 보이기/숨기기">${EYE(S.show.oth !== 0)}</button></span></div>` : '') : '')
@@ -1195,14 +1197,15 @@ function vLabel(d, V) {                                         // 수직선 시
 function fzScale(fz) {                            // 차트 위 글자 크기 키우기/줄이기 (글자 뒤 상자도 같이)
   const tx = [...ov.querySelectorAll('text')], fs = tx.map(t => parseFloat(getComputedStyle(t).fontSize) || 11);
   tx.forEach((t, k) => {
-    t.style.fontSize = (fs[k] * fz) + 'px';
+    const w0 = t.closest('[data-fz]'), z = w0 ? +w0.dataset.fz : fz; if (z === 1) return;
+    t.style.fontSize = (fs[k] * z) + 'px';
     const r = t.previousElementSibling;
     if (r && r.tagName === 'rect' && r.parentNode === t.parentNode && r.parentNode !== ov) {
       const x = +r.getAttribute('x'), y = +r.getAttribute('y'), w = +r.getAttribute('width'), h = +r.getAttribute('height');
       if (!isFinite(w) || !isFinite(h)) return;
       const mid = t.getAttribute('text-anchor') === 'middle';
-      r.setAttribute('width', w * fz); r.setAttribute('height', h * fz); r.setAttribute('y', y + h - h * fz);
-      if (mid) r.setAttribute('x', x + w / 2 - w * fz / 2);
+      r.setAttribute('width', w * z); r.setAttribute('height', h * z); r.setAttribute('y', y + h - h * z);
+      if (mid) r.setAttribute('x', x + w / 2 - w * z / 2);
     }
   });
 }
@@ -1215,7 +1218,8 @@ function drawRefresh() {
   const g = V.g;
   // 다른 사람이 공유한 그림 (보기 전용, 흐리게 + 이름)
   let body = (S.show.oth === 0 ? [] : others).filter(d => fibVis(d) && !othHidden(d)).map(d => `<g class="other" opacity="0.7">${shapeSVG(d, -2, V, true)}${byTag(d, V, nameOf(d._by), true)}</g>`).join('');
-  body += drawings.map((d, i) => !fibVis(d) || (d.hide && i !== sel) ? '' : shapeSVG(d, i, V, false) + (d.shared || d.lock ? byTag(d, V, d.lock ? (d.shared ? '🔒 잠금 · 공유' : '🔒 잠금') : '공유', false) : '')).join('');
+  const fzw = (d, h) => { const z = fzOf(d.type === 'fib' ? (d.fib || {}).fz : d.fz); return z ? `<g data-fz="${z}">${h}</g>` : h; };
+  body += drawings.map((d, i) => !fibVis(d) || (d.hide && i !== sel) ? '' : fzw(d, shapeSVG(d, i, V, false)) + (d.shared || d.lock ? byTag(d, V, d.lock ? (d.shared ? '🔒 잠금 · 공유' : '🔒 잠금') : '공유', false) : '')).join('');
   if (pending) body += shapeSVG(pending, -1, V, true);
   let guideT = '';
   if (guide) {                                                   // 그리는 중 (PC 마우스 · 터치): 화면 전체 십자선 + 가격·시간: 손가락에 가려도 위치가 보이게 십자 안내선
@@ -1226,7 +1230,7 @@ function drawRefresh() {
     guideT = `<g class="guide"><rect x="${gx - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3"/><text x="${gx}" y="${B + 15}" text-anchor="middle">${lb}</text></g>`;
   }
   ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>${[...others, ...drawings, ...(pending ? [pending] : [])].filter(d => d.type === 'vline').map(d => vLabel(d, V)).join('')}${guideT}`;
-  const fz = FZ(); if (fz !== 1) fzScale(fz);
+  const fz = FZ(); if (fz !== 1 || ov.querySelector('[data-fz]')) fzScale(fz);
   placeSelBar(V);
 }
 // ---------- 터치(모바일) 전용: 선택한 그림 위에 뜨는 작은 메뉴 ----------
@@ -1549,6 +1553,7 @@ function cafPanelRender() {
     h += `<div class="cafst">${escH(cafStage(c))}${c._by || (c.alert && c.alert.on) ? '' : ' · 알림 꺼짐'}</div>`;
     h += `<div class="cafst mute">무효화: ${c.tf || S.tf} 봉 마감이 진입가 ${R.want === 'down' ? '위' : '아래'}</div>`;
   }
+  el.style.fontSize = fzOf(c.fz) ? (12 * fzOf(c.fz)) + 'px' : '';
   if (h === cafPanelHtml && !el.hidden) return;
   cafPanelHtml = h; el.innerHTML = h; el.hidden = false;
 }
@@ -1564,7 +1569,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
   const C0 = cafCfg(), tfs = (S.tfList && S.tfList.length ? S.tfList : TF_DEF);
   const m = { side:c.side, ep:c.a.p, tf:c.tf || S.tf, on:!(c.alert && c.alert.on === false), tg:cafTg().map(x => ({ ...x })),
     p1:C0.p1, p2:C0.p2, p3:C0.p3, wL:C0.wL, wM:C0.wM, wS:C0.wS,
-    color:c.color || cafCol(c), stv:c.stv === 0 ? 0 : 1, w:c.w || 1, ls:c.ls || '', ext:c.ext || 'R', lab:c.lab || 'full' };
+    color:c.color || cafCol(c), stv:c.stv === 0 ? 0 : 1, fz:fzOf(c.fz), w:c.w || 1, ls:c.ls || '', ext:c.ext || 'R', lab:c.lab || 'full' };
   let tab = 'pos';
   const seg = (attr, cur, opts) => `<span class="seg">${opts.map(([v, t]) => `<button type="button" ${attr}="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`).join('')}</span>`;
   const row = (lab, html, hint) => `<div class="cfr"><span class="cfl">${lab}</span><span class="cfc">${html}${hint ? `<span class="cfh">${hint}</span>` : ''}</span></div>`;
@@ -1584,6 +1589,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
       + row('선 모양', seg('data-cl', m.ls, [['', '실선'], ['dash', '파선'], ['dot', '점선']]))
       + row('라벨', seg('data-cb', m.lab, [['full', '방향 · 가격'], ['price', '가격'], ['none', '숨김']]))
       + row('단계 레벨', seg('data-cv', m.stv, [[1, '표시'], [0, '숨김']]), '알림 탭의 레벨을 S 피보 위에 표시')
+      + row('글자 크기', seg('data-cz', m.fz, [[0, '공통'], ...FZ_OPTS]), 'A 라벨 · 단계 레벨 · CAF 표')
       + `<p class="hint">기본값으로 저장하면 새로 찍는 A에 이 스타일이 쓰입니다 (색은 ${sk()} 색으로 저장).</p>`,
     prob: () => `<table class="caftbl"><tr><th>A 위치 (${sk()} 기준)</th><th>${sk()} 확률</th></tr>`
       + `<tr><td>0.382 이하</td><td><input id="cP1" type="number" min="0" max="100" value="${m.p1}"> %</td></tr>`
@@ -1612,7 +1618,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
       else if (D.con != null) m.on = D.con === '1';
       else if (D.tgadd != null) m.tg.push({ v:1, w:'o', m:'', e:0 });
       else if (D.tgdel != null) m.tg.splice(+D.tgdel, 1);
-      else if (D.cv != null) m.stv = +D.cv; else if (D.cx) m.ext = D.cx; else if (D.cw) m.w = +D.cw; else if (D.cl != null) m.ls = D.cl; else if (D.cb) m.lab = D.cb;
+      else if (D.cz != null) m.fz = +D.cz; else if (D.cv != null) m.stv = +D.cv; else if (D.cx) m.ext = D.cx; else if (D.cw) m.w = +D.cw; else if (D.cl != null) m.ls = D.cl; else if (D.cb) m.lab = D.cb;
       else return;
       redraw();
     },
@@ -1632,6 +1638,7 @@ function openCaf(i) {                            // CAF 설정: 탭 4개 (포지
       c.tf = m.tf; c.alert = { ...ALERT_DEF, ...(c.alert || {}), on:m.on };
       c.color = m.color; if (m.w > 1) c.w = m.w; else delete c.w; if (m.ls) c.ls = m.ls; else delete c.ls;
       if (m.stv === 0) c.stv = 0; else delete c.stv;
+      if (fzOf(m.fz)) c.fz = fzOf(m.fz); else delete c.fz;
       if (m.ext === 'N') c.ext = 'N'; else delete c.ext; if (m.lab !== 'full') c.lab = m.lab; else delete c.lab;
       const cl = (x, d) => Math.max(0, Math.min(100, num(x, d)));
       S.show.caf = { tg:m.tg.filter(x => String(x.v).trim() !== '' && isFinite(+x.v)).map(x => ({ v:+x.v, w:x.w === 'o' ? 'o' : 't', m:String(x.m || '').trim().slice(0, 30), e:x.e ? 1 : 0 })),
@@ -1980,17 +1987,20 @@ function openInd(g = 'dc') {
       d.bbMult = Math.min(10, Math.max(0.1, num($('iBbM').value, d.bbMult)));
       d.bbCol = $('iBbC').value; d.bbW = +$('iBbW').value; d.bbFill = $('iBbF').checked ? 1 : 0;
     }
+    if ($('iFz')) { S.ind.fz = { ...(S.ind.fz || {}) }; const z = fzOf($('iFz').value); if (z) S.ind.fz[g] = z; else delete S.ind.fz[g]; }
     buildLegend(); render();
   };
   const KEYS = { dc:['p', 'up', 'lo', 'w', 'bg'], sma:['smaLen', 'smaCol', 'smaW'], bb:['bbLen', 'bbMult', 'bbCol', 'bbW', 'bbFill'] }[g];
-  dlgOpen(IND_NAME[g], indForm(S.ind, g), {
+  const form = () => indForm(S.ind, g) + `<div class="frow"><label>글자 크기 ${FZ_SEL('iFz', (S.ind.fz || {})[g])}</label><span class="hint">지표 목록의 이 줄 글자</span></div>`;
+  dlgOpen(IND_NAME[g], form(), {
     live: read,
     ok: () => { read(); save(); buildToggles(); before.done = 1; },
     cancel: () => { if (!before.done) { S.ind = before; S.show = beforeShow; buildLegend(); render(); } },
     reset: () => {                                   // 이 지표만 기본값으로
       for (const k of KEYS) S.ind[k] = structuredClone(IND_DEF[k]);
       if (g === 'dc') for (const k of DC_KEYS) S.show[k] = DEF.show[k];
-      $('dlgBody').innerHTML = indForm(S.ind, g); buildLegend(); render();
+      S.ind.fz = { ...(S.ind.fz || {}) }; delete S.ind.fz[g];
+      $('dlgBody').innerHTML = form(); buildLegend(); render();
     },
   });
 }
@@ -2008,7 +2018,7 @@ function fibForm(F) {
     + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
     <div class="frow wrap">${ck('fPrice', F.price, '가격 표시')}${ck('fLabel', F.label, '레벨 표시')}${ck('fFill', F.fill, '배경 채우기')}
     ${ck('fExtL', F.extL, '왼쪽으로 연장')}${ck('fExtR', F.extR, '오른쪽으로 연장')}${ck('fRev', F.rev, '뒤집기 (0과 1 바꾸기)')}</div>
-    <div class="frow"><label>라벨 위치 <select id="fLpos"><option value="">왼쪽</option><option value="R" ${F.lpos === 'R' ? 'selected' : ''}>오른쪽</option></select></label></div>`;
+    <div class="frow"><label>라벨 위치 <select id="fLpos"><option value="">왼쪽</option><option value="R" ${F.lpos === 'R' ? 'selected' : ''}>오른쪽</option></select></label><label>글자 크기 ${FZ_SEL('fFz', F.fz)}</label></div>`;
 }
 function openFib(i) {
   const d = i == null ? null : drawings[i];
@@ -2021,6 +2031,7 @@ function openFib(i) {
     });
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
+    if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
     readFs();
     const ucv = $('fUcv'); if (d && ucv && ucv.value !== ucv.defaultValue) { d.uc = ucv.value; ucv.defaultValue = ucv.value; const lb = ucv.closest('label'); lb.classList.add('on'); lb.querySelector('.csw').style.background = ucv.value; for (const x of $('dlgBody').querySelectorAll('[data-cuc]')) x.classList.remove('on'); $('dlgBody').querySelector('.dt.fibt').closest('div').classList.add('unic'); }
     if (d) { d.fib = F; changed(); }
