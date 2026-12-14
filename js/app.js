@@ -440,6 +440,8 @@ function fmtT(t) {
                      : `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
  
+// 그리기 도구를 접으면 그 자리까지 차트로 씀
+const gridL = () => (document.body.classList.contains('toolsFold') ? 8 : 56) + (SC().left ? 72 : 0);
 function render() {
   const n = candles.length; if (!n) return;
   const ms = tfInfo()[2], total = n + futureLen(), sh = S.show, last = candles[n - 1], d = I();
@@ -530,7 +532,7 @@ function render() {
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
-    grid:{ left:SC().left ? 128 : 56, right:72, top:12, bottom:sliderH() + 34 },
+    grid:{ left:gridL(), right:72, top:12, bottom:sliderH() + 34 },
     xAxis:{ type:'category', data:xs, boundaryGap:true,
       axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
       splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
@@ -1152,6 +1154,7 @@ function byTag(d, V, text, other) {
   if (d.type === 'hline') { x = d.ray ? Math.max(g.x, V.X(d.t)) + 6 : g.x + 6; y = V.Y(d.p) - 6; }
   else if (d.type === 'vline') { x = V.X(d.t) + 4; y = g.y + 18; }
   else if (d.type === 'pen' || d.type === 'path') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
+  else if (d.type === 'fib' && d.b) { x = Math.min(V.X(d.a.t), V.X(d.b.t)); y = Math.max(V.Y(d.a.p), V.Y(d.b.p)) + 22; }   // 피보: 아래쪽 끝 밑에 (피보 이름표와 겹치지 않게)
   else { x = V.X(d.a.t); y = V.Y(d.a.p) - 8; }
   const t = (other ? '👤 ' : text.startsWith('🔒') ? '' : '⇪ ') + text, w = t.length * 7 + 10;
   return `<g class="bytag"><rect x="${x}" y="${y - 13}" width="${w}" height="16" rx="3" fill="#0e1116" fill-opacity="0.85" stroke="${esc(d.color || '#888')}"/><text x="${x + 5}" y="${y - 1}" fill="#d7dde5">${escH(t)}</text></g>`;
@@ -1596,7 +1599,7 @@ $('otree').addEventListener('click', e => {
   changed();
 });
 // 그리기 도구 막대 접기 (이 기기에 기억, 폰은 처음엔 접힌 채로)
-function setToolsFold(on) { document.body.classList.toggle('toolsFold', on); $('tFold').title = on ? '그리기 도구 펴기' : '그리기 도구 접기'; try { localStorage.setItem('okxtfold', on ? '1' : '0'); } catch {} }
+function setToolsFold(on) { document.body.classList.toggle('toolsFold', on); if (typeof candles !== 'undefined' && candles.length) { chart.setOption({ grid:{ left:gridL() } }); lastKey = ''; chart.resize(); changed(); } $('tFold').title = on ? '그리기 도구 펴기' : '그리기 도구 접기'; try { localStorage.setItem('okxtfold', on ? '1' : '0'); } catch {} }
 { let v = null; try { v = localStorage.getItem('okxtfold'); } catch {} setToolsFold(v == null ? matchMedia('(pointer:coarse)').matches : v === '1'); }
 $('tFold').addEventListener('click', () => setToolsFold(!document.body.classList.contains('toolsFold')));
 $('dColor').addEventListener('input', e => {

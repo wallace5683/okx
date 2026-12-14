@@ -460,3 +460,4 @@ body.touch #legend .lg{background:rgba(14,17,22,.6)}
 #cafPanel th:nth-child(n+5){text-align:right}#cafPanel td.lv{text-align:right}
 .cafBar .pri{border-color:var(--accent);color:var(--accent)}
 #cTg input[data-tgv]{width:5.5em}#cTg .fchip{white-space:nowrap}#cTg input[type=checkbox]{width:auto}
+body.toolsFold #cafPanel{left:8px}
