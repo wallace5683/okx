@@ -461,3 +461,36 @@ body.touch #legend .lg{background:rgba(14,17,22,.6)}
 .cafBar .pri{border-color:var(--accent);color:var(--accent)}
 #cTg input[data-tgv]{width:5.5em}#cTg .fchip{white-space:nowrap}#cTg input[type=checkbox]{width:auto}
 body.toolsFold #cafPanel{left:8px}
+/* CAF 설정 창: 탭 + 한 줄씩 (라벨 | 값) */
+.ctabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin:-4px 0 14px}
+.ctabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:8px 14px;font:inherit;font-size:14px;cursor:pointer;margin-bottom:-1px}
+.ctabs button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.cpane{min-height:250px;font-size:13px}
+.cfr{display:flex;align-items:center;gap:12px;min-height:38px;margin-bottom:6px}
+.cfl{width:92px;flex:none;color:var(--mute)}
+.cfc{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cfh{color:var(--mute);font-size:12px}
+.cpane input[type=number],.cpane input[type=text],.cpane select{background:#0e1116;color:inherit;border:1px solid var(--line);border-radius:4px;padding:6px 8px;font:13px system-ui,sans-serif}
+.cpane input[type=number]{width:7em}
+.cpane input[type=color]{width:42px;height:28px;padding:0 2px;background:#0e1116;border:1px solid var(--line);border-radius:4px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{background:none;border:0;border-left:1px solid var(--line);color:var(--mute);padding:6px 12px;font:13px system-ui,sans-serif;cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:#1d3340;color:var(--ink)}
+.cpane .caftbl{width:100%;margin-top:6px}
+.cpane .caftbl th{font-size:12px;font-weight:400;color:var(--mute);border-bottom:1px solid var(--line);padding:4px 8px 4px 0;white-space:nowrap}
+.cpane .caftbl td{padding:4px 8px 4px 0}
+.cpane .caftbl input[data-tgv]{width:5.5em}
+.cpane .caftbl input[data-tgm]{width:100%;min-width:9em}
+.cpane .caftbl td.cc{text-align:center}
+.cpane .caftbl input[type=number]#cP1,.cpane .caftbl input#cP2,.cpane .caftbl input#cP3{width:5em}
+.cpane #cWL,.cpane #cWM,.cpane #cWS{width:4.5em}
+.cdel{background:none;border:0;color:var(--mute);cursor:pointer;font-size:13px;padding:4px 6px}
+.cdel:hover{color:var(--ink)}
+.cadd{background:none;border:0;color:var(--accent);cursor:pointer;padding:8px 0;font:13px system-ui,sans-serif}
+@media(max-width:600px){.cfl{width:72px}.cpane input,.cpane select{font-size:16px!important}.ctabs button{padding:8px 10px}}
+.cpane .caftbl#cTg{table-layout:fixed}
+#cTg col.c1{width:76px}#cTg col.c2{width:84px}#cTg col.c4{width:44px}#cTg col.c5{width:30px}
+#cTg input,#cTg select{width:100%!important;min-width:0!important;box-sizing:border-box;font-family:system-ui,sans-serif!important;letter-spacing:normal}
+#cTg input[type=checkbox]{width:auto!important}
+.cpane input{font-family:system-ui,sans-serif!important;letter-spacing:normal}
