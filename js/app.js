@@ -148,9 +148,19 @@ function buildToggles() {
   // 지표(DC·BB·SMA) 켜기·설정은 차트 왼쪽 위 목록에서 (여기서는 화면 표시만)
   $('toggles').innerHTML = '<div class="grp sub"><b>화면</b>' + togglesList().filter(t => !DC_KEYS.includes(t[0])).map(([k,label,col]) =>
     `<label><input type="checkbox" data-k="${k}" ${S.show[k]?'checked':''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')
+    + `<div class="fzrow"><span>글자 크기</span><span class="seg">${FZ_OPTS.map(([v, t]) => `<button type="button" data-fz="${v}" aria-pressed="${FZ() === v}">${t}</button>`).join('')}</span></div>`
     + '</div>';
   buildLegend();
 }
+// 글자 크기 (설정 ▾ → 화면): 차트 위 글자(피보 라벨, CAF 단계 레벨, 이름표 등), 가격·시간 축, 지표 목록, CAF 표
+const FZ_OPTS = [[0.9, '작게'], [1, '보통'], [1.15, '크게'], [1.3, '아주 크게']];
+const FZ = () => { const v = +(S.show && S.show.fz); return FZ_OPTS.some(o => o[0] === v) ? v : 1; };
+const applyFz = () => document.documentElement.style.setProperty('--fz', FZ());
+applyFz();
+$('toggles').addEventListener('click', e => {
+  const b = e.target.closest('[data-fz]'); if (!b) return;
+  S.show.fz = +b.dataset.fz; save(); applyFz(); buildToggles(); lastKey = ''; if (candles.length) render(); changed();
+});
 buildToggles();
  
 $('tfs').addEventListener('change', e => {
@@ -495,7 +505,7 @@ function render() {
       markLine:{ symbol:'none', silent:true, animation:false,
         lineStyle:{ color: dir === 'up' ? C.up : C.down, type:'dotted', width:1 },
         label:{ position:'end', formatter: () => fmtP(last.c), color:'#fff',
-          backgroundColor: dir === 'up' ? C.up : C.down, padding:[2,4], fontFamily:'IBM Plex Mono' },
+          backgroundColor: dir === 'up' ? C.up : C.down, padding:[2,4], fontFamily:'IBM Plex Mono', fontSize:Math.round(12 * FZ()) },
         data:[{ yAxis:last.c }] } },
     { name:'48배경', type:'custom', z:1, silent:true, animation:false, tooltip:{ show:false },
       data: sh.bg && dcOn ? bg : [], encode:{ x:0, y:[1,2] },
@@ -533,15 +543,15 @@ function render() {
   const opt = {
     backgroundColor:'#0e1116',
     textStyle:{ fontFamily:'IBM Plex Sans KR, sans-serif' },
-    grid:{ left:gridL(), right:72, top:12, bottom:sliderH() + 34 },
+    grid:{ left:gridL(), right:Math.round(72 * FZ()), top:12, bottom:sliderH() + 34 },
     xAxis:{ type:'category', data:xs, boundaryGap:true,
-      axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3' },
+      axisLine:{ lineStyle:{ color:'#3a4350' } }, axisLabel:{ color:'#8a94a3', fontSize:Math.round(12 * FZ()) },
       splitLine:{ show:true, lineStyle:{ color:'#1a2029' } },
-      axisPointer:{ label:{ backgroundColor:'#2a323d' } } },
+      axisPointer:{ label:{ backgroundColor:'#2a323d', fontSize:Math.round(12 * FZ()) } } },
     yAxis:{ type:SC().mode === 'log' ? 'log' : 'value', logBase:10, scale:true, position:SC().left ? 'left' : 'right', inverse:!!SC().invert, min:yMin, max:yMax,
-      axisLabel:{ color:'#8a94a3', fontFamily:'IBM Plex Mono', formatter:axisFmt, showMinLabel:false, showMaxLabel:false },
+      axisLabel:{ color:'#8a94a3', fontSize:Math.round(12 * FZ()), fontFamily:'IBM Plex Mono', formatter:axisFmt, showMinLabel:false, showMaxLabel:false },
       splitLine:{ lineStyle:{ color:'#1a2029' } },
-      axisPointer:{ label:{ backgroundColor:'#2a323d', formatter:p => axisFmt(p.value) } } },
+      axisPointer:{ label:{ backgroundColor:'#2a323d', fontSize:Math.round(12 * FZ()), formatter:p => axisFmt(p.value) } } },
     // PC는 마우스를 올리면 십자선과 가격 표시. 폰은 길게 누를 때. 값 목록(정보창)은 설정에서 켰을 때만
     tooltip:tipOpt(),
     series,
@@ -578,7 +588,7 @@ function rulerSeries(n, price, on) {
       box(price,        price * 0.95, 'rgba(76,175,80,0.25)');
       box(price * 0.95, price * 0.90, 'rgba(41,98,255,0.25)');
       const hl = (v, stroke, w) => kids.push({ type:'line', shape:{ x1:l, y1:Y(v), x2:r, y2:Y(v) }, style:{ stroke, lineWidth:w } });
-      const txt = (v, s, fill) => kids.push({ type:'text', x:r + 4, y:Y(v), style:{ text:s, fill, fontSize:11, verticalAlign:'middle', fontFamily:'IBM Plex Mono' } });
+      const txt = (v, s, fill) => kids.push({ type:'text', x:r + 4, y:Y(v), style:{ text:s, fill, fontSize:Math.round(11 * FZ()), verticalAlign:'middle', fontFamily:'IBM Plex Mono' } });
       for (let i = 1; i <= 9; i++) {
         if (i !== 5) { hl(price * (1 + i/100), 'rgba(178,181,190,0.6)', 1); hl(price * (1 - i/100), 'rgba(178,181,190,0.6)', 1); }
         if (i !== 5 && dense) continue;   // 화면이 좁으면 5%·10% 글자만
@@ -868,7 +878,7 @@ function openRuler() {
 function tipOpt() {
   const sh = S.show, on = !!sh.info, cross = on || insp || (touchUI ? !!sh.xmb : !!sh.xpc);   // 십자선·가격: PC는 늘, 폰은 길게 누를 때. 정보창(값 목록)은 켰을 때만
   return { trigger:'axis', showContent:on, axisPointer:{ type:cross ? 'cross' : 'none', lineStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' }, crossStyle:{ color:'rgba(215,221,229,0.45)', width:1, type:'dashed' } }, backgroundColor:'rgba(21,26,33,0.94)',
-    borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:12 }, formatter:tooltip, transitionDuration:0,
+    borderColor:'#2a323d', textStyle:{ color:'#d7dde5', fontSize:Math.round(12 * FZ()) }, formatter:tooltip, transitionDuration:0,
     position:(pt, _p, _d, _r, size) => {
       const W = size.viewSize[0], H = size.viewSize[1], cw = size.contentSize[0], ch = size.contentSize[1], lg = $('legend');
       if (W < cw * 2 + 40) {                     // 폰처럼 좁은 화면: 손가락과 위아래 반대쪽에 (가리지 않게)
@@ -1182,6 +1192,20 @@ function vLabel(d, V) {                                         // 수직선 시
   const B = g.y + g.height, lb = fmtT(d.t), w = lb.length * 6.8 + 12, col = esc(d.color || '#2962ff');
   return `<rect x="${x - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3" fill="${col}"/><text x="${x}" y="${B + 15}" fill="#fff" text-anchor="middle">${lb}</text>`;
 }
+function fzScale(fz) {                            // 차트 위 글자 크기 키우기/줄이기 (글자 뒤 상자도 같이)
+  const tx = [...ov.querySelectorAll('text')], fs = tx.map(t => parseFloat(getComputedStyle(t).fontSize) || 11);
+  tx.forEach((t, k) => {
+    t.style.fontSize = (fs[k] * fz) + 'px';
+    const r = t.previousElementSibling;
+    if (r && r.tagName === 'rect' && r.parentNode === t.parentNode && r.parentNode !== ov) {
+      const x = +r.getAttribute('x'), y = +r.getAttribute('y'), w = +r.getAttribute('width'), h = +r.getAttribute('height');
+      if (!isFinite(w) || !isFinite(h)) return;
+      const mid = t.getAttribute('text-anchor') === 'middle';
+      r.setAttribute('width', w * fz); r.setAttribute('height', h * fz); r.setAttribute('y', y + h - h * fz);
+      if (mid) r.setAttribute('x', x + w / 2 - w * fz / 2);
+    }
+  });
+}
 function drawRefresh() {
   let V; try { V = view(); } catch { V = null; }
   if (!V || !V.yr) { ov.innerHTML = ''; lastKey = ''; return; }
@@ -1202,6 +1226,7 @@ function drawRefresh() {
     guideT = `<g class="guide"><rect x="${gx - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3"/><text x="${gx}" y="${B + 15}" text-anchor="middle">${lb}</text></g>`;
   }
   ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>${[...others, ...drawings, ...(pending ? [pending] : [])].filter(d => d.type === 'vline').map(d => vLabel(d, V)).join('')}${guideT}`;
+  const fz = FZ(); if (fz !== 1) fzScale(fz);
   placeSelBar(V);
 }
 // ---------- 터치(모바일) 전용: 선택한 그림 위에 뜨는 작은 메뉴 ----------
