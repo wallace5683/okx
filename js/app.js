@@ -52,7 +52,8 @@ try {
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
-const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8) + 4;   // 차트 오른쪽 빈 공간(봉 수)
+const FUTURE_MIN = 500;                          // 오른쪽 빈 공간을 넉넉히 (끌어서 차트를 왼쪽으로 밀 수 있게)
+const futureLen = () => Math.max(...I().p, rulerAhead() + RULER_W + 8, FUTURE_MIN) + 4;   // 차트 오른쪽 빈 공간(봉 수)
 const IND_NAME = { dc:'DC 설정', bb:'BB 설정', sma:'SMA 설정' };
 const FS_DEF = { N:'#9aa4b2', L:'#ffca28', M:'#ab47bc', S:'#4caf50' }, FS_COL = { ...FS_DEF }, FS_NAME = { N:'일반', L:'라지', M:'미디엄', S:'스몰' };
 function applyFsCol() { const o = (S.show && S.show.fsc) || {}; for (const k of ['L', 'M', 'S']) FS_COL[k] = /^#[0-9a-f]{6}$/i.test(o[k] || '') ? o[k] : FS_DEF[k]; }
@@ -689,6 +690,8 @@ $('btnAutoY').addEventListener('click', () => applyY(null));
 // 보이는 범위가 바뀔 때: 가격차트만 스케일이면 다시 맞추고, 바 대비 가격 잠금이면 가격 폭도 같은 비율로
 chart.on('datazoom', () => {
   const dz = (chart.getOption().dataZoom || [])[0]; if (!dz || dz.startValue == null) return;
+  { const n = candles.length, span = dz.endValue - dz.startValue, keep = Math.max(5, Math.round(span * 0.1));   // 오른쪽 빈 공간으로 밀어도 최근 봉 몇 개는 화면에 남김
+    if (n && dz.startValue > n - keep) { const s0 = Math.max(0, n - keep); chart.dispatchAction({ type:'dataZoom', dataZoomIndex:0, startValue:s0, endValue:s0 + span }); return; } }
   const prev = zWin; zWin = [dz.startValue, dz.endValue];
   if (SC().lock && lockRatio && prev && (prev[1] - prev[0]) !== (zWin[1] - zWin[0])) {
     const r = yR || curRange(); if (!r) return;
