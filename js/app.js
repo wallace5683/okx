@@ -2474,7 +2474,10 @@ function tgForm() {
       <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
       <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} 에 추가</button></div>
     <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
-  return acct + dcSec + guestTg + `
+  const maSec = !user ? '' : `<h3>이평 크로스 알람</h3>
+    <div id="maList"><p class="hint">불러오는 중…</p></div>
+    <button type="button" class="add" id="maOpen">+ 이평 크로스 알람 만들기</button>`;
+  return acct + dcSec + maSec + guestTg + `
     <h3>${escH(S.inst)} 알람</h3>
     ${list ? `<table class="dt">${list}</table>` : '<p class="hint">아직 알람이 없어요. 추세선이나 수평선을 더블클릭하거나, 선택한 뒤 왼쪽 종 버튼을 눌러 만들어요.</p>'}
     <h3>${user ? '최근 알람 (서버)' : '최근 알람 (이 브라우저)'}</h3>
@@ -2506,7 +2509,7 @@ function openTg() {
           <td><button type="button" class="del" data-dcdel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
       : '<p class="hint">아직 DC 갱신 알람이 없어요.</p>';
   };
-  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); loadDc(); };
+  const redraw = () => { $('dlgBody').innerHTML = tgForm(); loadLog(); loadDc(); loadMa(); };
   const waitLink = () => {                      // 텔레그램에서 시작을 누를 때까지 4초마다 확인 (최대 3분)
     const my = ++linkWait, until = Date.now() + 180000;
     const tick = async () => {
@@ -2526,6 +2529,8 @@ function openTg() {
       const id = e.target.id;
       if (e.target.dataset.adel) { const d = drawings[+e.target.dataset.adel]; if (d) { delete d.alert; saveDrawings(); changed(); redraw(); } return; }
       if (id === 'uLogin') login();
+      if (id === 'maOpen') { openMa(); return; }
+      if (e.target.dataset.madel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.madel); loadMa(); return; }
       if (id === 'dcAdd') {
         const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:$('dcTf').value, dc_p:+$('dcP').value, dc_side:$('dcSide').value,
           basis:$('dcBasis').value, repeat:$('dcRep').value, dir:'any', memo:'', enabled:true, label:'DC ' + $('dcP').value };
@@ -2582,6 +2587,12 @@ function openTg() {
         c.dataset.was = String(c.checked);
         sbc.from('alert_lines').update({ enabled:c.checked }).eq('user_id', user.id).eq('id', c.dataset.dcon).then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); });
       }
+      for (const c of $('dlgBody').querySelectorAll('[data-mamemo]')) {        // 이평 크로스 알람 메시지 고치기 (입력 멈추면 저장)
+        if (c.dataset.was === c.value) continue;
+        c.dataset.was = c.value; clearTimeout(c._t);
+        c._t = setTimeout(() => sbc.from('alert_lines').update({ memo:c.value.trim().slice(0, 80) }).eq('user_id', user.id).eq('id', c.dataset.mamemo)
+          .then(({ error }) => { if (error) toast('저장 실패: ' + errText(error), false); }), 800);
+      }
       for (const c of $('dlgBody').querySelectorAll('[data-dctf]')) {           // 돈치안 알람 시간봉 바꾸기
         if (c.dataset.was === c.value) continue;
         c.dataset.was = c.value;
@@ -2599,8 +2610,20 @@ function openTg() {
       }
     },
   });
-  loadLog(); loadDc();
+  loadLog(); loadDc(); loadMa();
   if (user) refreshTgLink().then(() => { if (dlg.open && $('sGo') && !$('sGo').innerHTML && $('sMsg').textContent.indexOf('…') < 0) redraw(); });
+}
+const maDirT = { up:'골든크로스', down:'데드크로스', any:'골든·데드' };
+async function loadMa() {
+    if (!user || !$('maList')) return;
+    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, p, dir, repeat, memo, enabled').eq('user_id', user.id).eq('kind', 'ma');
+    if (!$('maList')) return;
+    $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
+      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}</td>
+          <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>
+          <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
+          <td><button type="button" class="del" data-madel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
+      : '<p class="hint">아직 이평 크로스 알람이 없어요.</p>';
 }
 // 이평 크로스 알람 (왼쪽 도구 막대 버튼): 서버가 마감 봉마다 두 SMA의 교차를 확인해 텔레그램으로 보냄
 function openMa() {
@@ -2616,18 +2639,6 @@ function openMa() {
       <button type="button" class="add" id="maAdd">+ ${escH(S.inst)} 에 추가</button></div>
     <p class="hint" id="maMsg"></p>
     <div id="maList"><p class="hint">불러오는 중…</p></div>`;
-  const maDirT = { up:'골든크로스', down:'데드크로스', any:'골든·데드' };
-  const loadMa = async () => {
-    if (!user || !$('maList')) return;
-    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, p, dir, repeat, memo, enabled').eq('user_id', user.id).eq('kind', 'ma');
-    if (!$('maList')) return;
-    $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
-      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}</td>
-          <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>
-          <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
-          <td><button type="button" class="del" data-madel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
-      : '<p class="hint">아직 이평 크로스 알람이 없어요.</p>';
-  };
   dlgOpen('이평 크로스 알람', html, {
     click: async e => {
       const id = e.target.id;
