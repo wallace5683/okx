@@ -1421,7 +1421,7 @@ function ruleTargets(d) {
     const ms = T.filter(y => ruleKey(y) === k).map(y => y.m).filter(Boolean).join(' / ');    // 같은 레벨·조건 줄은 메시지를 합침
     const nx = x.w === 't' ? T.filter(y => y.w === 't' && y.v > x.v).sort((a, b) => a.v - b.v)[0] : null;
     out.push({ id:d.id + '~c' + k, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, x.v) }, label:`피보 ${fibName(d)} ${x.v} ${ruleW(x)}`,
-      memo:(ms || '알림') + (nx ? ` · 다음 ${nx.v} (${fmtP(fibPrice(d, nx.v))})` : ''), dir:{ t:td, o:od, u:'up', d:'down', a:'any' }[x.w] || td, once:true, basis:'price', rk:k, on:true, done:!!A.rend || !!dn[k] });
+      memo:(ms || '알림') + (nx ? ` · 다음 ${nx.v} (${fmtP(fibPrice(d, nx.v))})` : ''), dir:{ t:td, o:od, u:'up', d:'down', a:'any' }[x.w] || td, once:true, basis:A.rbasis === 'close' ? 'close' : 'price', tf:A.rbasis === 'close' ? A.rtf || S.tf : null, rk:k, on:true, done:!!A.rend || !!dn[k] });
   }
   return out;
 }
@@ -1453,6 +1453,15 @@ function migDrawing(d) {
       A.rdone = {}; if (A.tp.hDone) A.rdone[ruleKey(A.rules[0])] = true; if (A.tp.fDone) { A.rdone[ruleKey(A.rules[1])] = true; A.rend = ruleKey(A.rules[1]); }
     }
     delete A.tp;
+  }
+  if (d.type === 'fib' && A && Array.isArray(A.levels) && A.levels.length) {   // 예전 레벨 알람 → 단계 알림 (피보 설정 한 곳에서)
+    if (A.on) {
+      const rs = normRules(A.rules), w = { up:'u', down:'d' }[A.dir] || 'a';
+      for (const v of A.levels) if (!rs.some(x => Math.abs(x.v - v) < 1e-9)) rs.push({ v:+v, w, m:A.memo || '', e:0 });
+      A.rules = rs; if (rs.length) A.rOn = 1;
+      if (A.basis === 'close') { A.rbasis = 'close'; A.rtf = A.tf || S.tf; }
+    }
+    A.levels = []; A.on = false;
   }
   if (d.type === 'caf') {
     const o = { type:'pos', id:d.id, a:d.a, side:d.side === 'long' ? 'long' : 'short' };
@@ -1897,7 +1906,10 @@ function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 �
       <td><button type="button" class="del" data-del="${r}" title="레벨 지우기">✕</button></td></tr>`; }).join('')
     + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
     ${rc ? `<p class="hint" style="margin:4px 0 8px">알림: 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 자동 = 어느 쪽이든 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
-    <div class="frow">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}</div>` : ''}
+    <div class="frow wrap">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}
+      <label>기준 <select id="fRb"><option value="price">실시간 (닿는 순간)</option><option value="close"${RR.basis === 'close' ? ' selected' : ''}>${escH(RR.basis === 'close' ? RR.tf : S.tf)} 봉 마감</option></select></label>
+      ${user ? ck('fRsh', RR.share, '👥 알림 공유 (다른 사람 텔레그램에도)') : ''}</div>
+    <p class="hint">텔레그램: ${tgStatusText()}</p>` : ''}
     <div class="frow wrap">${ck('fPrice', F.price, '가격 표시')}${ck('fLabel', F.label, '레벨 표시')}${ck('fFill', F.fill, '배경 채우기')}
     ${ck('fExtL', F.extL, '왼쪽으로 연장')}${ck('fExtR', F.extR, '오른쪽으로 연장')}${ck('fRev', F.rev, '뒤집기 (0과 1 바꾸기)')}</div>
     <div class="frow"><label>라벨 위치 <select id="fLpos"><option value="">왼쪽</option><option value="R" ${F.lpos === 'R' ? 'selected' : ''}>오른쪽</option></select></label><label>글자 크기 ${FZ_SEL('fFz', F.fz)}</label></div>`;
@@ -1913,6 +1925,7 @@ function openFib(i) {
     RR = F.levels.map(l => { const k = rs.findIndex((x, j) => !used.has(j) && Math.abs(x.v - l.v) < 1e-9); if (k < 0) return {}; used.add(k); return { ...rs[k] }; });
     extra = rs.filter((x, j) => !used.has(j));
     RR.show = !(d.alert && d.alert.rshow === 0);
+    RR.basis = d.alert && d.alert.rbasis === 'close' ? 'close' : 'price'; RR.tf = (d.alert && d.alert.rtf) || S.tf; RR.share = !!(d.alert && d.alert.share);
   }
   const read = () => {
     const trs = [...$('dlgBody').querySelectorAll('tr[data-r]')];
@@ -1920,7 +1933,8 @@ function openFib(i) {
       const [on, v, c] = tr.querySelectorAll('input');
       return { on:on.checked, v:num(v.value, 0), c:c.value };
     });
-    if (RR) { const sh = RR.show; RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh; }
+    if (RR) { const sh = RR.show, bs = RR.basis, tf0 = RR.tf, sr = RR.share; RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh;
+      RR.basis = $('fRb') ? $('fRb').value : bs; RR.tf = RR.basis === 'close' && bs !== 'close' ? S.tf : tf0; RR.share = $('fRsh') ? $('fRsh').checked : sr; }
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
     if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
@@ -1969,10 +1983,12 @@ function openFib(i) {
     click: e => {
       if (chipClick(e)) return;
       const del = e.target.closest('[data-del]');
-      if (del) { read(); F.levels.splice(+del.dataset.del, 1); if (RR) { const sh = RR.show; RR.splice(+del.dataset.del, 1); RR.show = sh; } redraw(); }
-      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) { const sh = RR.show; RR.push({}); RR.show = sh; } redraw(); }
+      if (del) { read(); F.levels.splice(+del.dataset.del, 1); if (RR) RR.splice(+del.dataset.del, 1); redraw(); }
+      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) RR.push({}); redraw(); }
     },
-    ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show); saveDrawings(); save(); changed(); } else setFibDef(F); },
+    ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show);
+      if (d.alert) { if (RR.basis === 'close') { d.alert.rbasis = 'close'; d.alert.rtf = RR.tf; } else { delete d.alert.rbasis; delete d.alert.rtf; } if (user) d.alert.share = !!RR.share; }
+      saveDrawings(); save(); changed(); } else setFibDef(F); },
     cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
     saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '기본값으로 저장'; }, 1500); },
@@ -2231,7 +2247,8 @@ function alertForm(d, A) {
       : '로그인하지 않아 이 페이지가 열려 있는 동안만 감시합니다.' + (sbc ? ' 위쪽 "로그인"을 하면 페이지를 닫아도 서버가 검사해요.' : '')}</p>`;
 }
 function openAlert(i) {
-  const d = drawings[i]; if (!d || !['trend', 'hline', 'fib'].includes(d.type)) return;
+  const d = drawings[i]; if (d && d.type === 'fib') { openFib(i); return; }    // 피보 알림은 피보 설정 창의 레벨 표에서
+  if (!d || !['trend', 'hline'].includes(d.type)) return;
   const A = Object.assign({}, ALERT_DEF, d.alert || {});
   const hl = d.type === 'hline', p0 = d.p;
   if (d.type === 'fib' && !d.alert) A.on = false;   // 피보: 처음 열면 레벨 알람은 꺼 둔 채로 (단계 알림만 쓸 수 있게)
