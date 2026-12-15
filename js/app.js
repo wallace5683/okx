@@ -1162,7 +1162,7 @@ function shapeSVG(d, i, V, preview) {
       if (alv.includes(l.v)) out += bellSVG(F.lpos === 'R' && F.extR ? L + 4 : Rr - 22, y - 18, c);
     }
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-dasharray="4 4" stroke-width="1"/>`;
-    if (!preview) out += ruleSVG(d, V);
+    if (!preview || i === -2) out += ruleSVG(d, V);           // -2 = 다른 사람이 공유한 그림
     {                                                        // 크기·방향 이름표 (예: M-2 하락 목표)
       const fc = FS_COL[fibSc(d)], up = fibDir(d) === 'up', dp = preview && i === -1 ? null : fibDepth(d);
       const txt = `${fibTag(d)} ${up ? '▲ 상승' : '▼ 하락'}` + (dp ? ` · 현재 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최대 ${dp.max.toFixed(3)}` : '') : '');
@@ -1177,7 +1177,10 @@ function shapeSVG(d, i, V, preview) {
 // 그림 옆 작은 이름표 (공유한 사람 / 내 공유 표시)
 function byTag(d, V, text, other) {
   const g = V.g; let x, y;
-  if (d.type === 'hline') { x = d.ray ? Math.max(g.x, V.X(d.t)) + 6 : g.x + 6; y = V.Y(d.p) - 6; }
+  if (d.type === 'hline') {                                    // 수평선: 지표 목록에 가리지 않게 마지막 봉 오른쪽에 (레이는 시작점 옆)
+    const lx = candles.length ? V.X(candles[candles.length - 1].t) + 12 : g.x + 6;
+    x = d.ray ? Math.max(g.x, V.X(d.t)) + 6 : Math.max(g.x + 6, Math.min(lx, g.x + g.width - 140)); y = V.Y(d.p) - 6; }
+  else if (d.type === 'trend' && d.b) { const e = d.b.t >= d.a.t ? d.b : d.a; x = Math.min(V.X(e.t) + 6, g.x + g.width - 120); y = V.Y(e.p) - 8; }   // 추세선: 오른쪽 끝점 옆
   else if (d.type === 'vline') { x = V.X(d.t) + 4; y = g.y + 18; }
   else if (d.type === 'pen' || d.type === 'path') { const q = (d.pts || [])[0]; if (!q) return ''; x = V.X(q.t); y = V.Y(q.p) - 8; }
   else if (d.type === 'fib' && d.b) { x = Math.min(V.X(d.a.t), V.X(d.b.t)); y = Math.max(V.Y(d.a.p), V.Y(d.b.p)) + 22; }   // 피보: 아래쪽 끝 밑에 (피보 이름표와 겹치지 않게)
@@ -1401,7 +1404,7 @@ const fibRules = A => A && A.rOn ? normRules(A.rules) : [];
 function ruleDone(d, k) { const A = d.alert; if (!A) return; A.rdone = A.rdone || {}; A.rdone[k] = true; if (/^r[touda]e/.test(k)) A.rend = k; }
 function ruleFired(d) {                          // 울린 단계 (서버가 끄기 전 방금 울린 것 포함)
   const A = d.alert || {}, dn = { ...(A.rdone || {}) };
-  for (const x of fibRules(A)) if (firedOnce.has(d.id + '~c' + ruleKey(x))) dn[ruleKey(x)] = true;
+  if (!d._by) for (const x of fibRules(A)) if (firedOnce.has(d.id + "~c" + ruleKey(x))) dn[ruleKey(x)] = true;
   return dn;
 }
 function ruleTargets(d) {
@@ -2327,7 +2330,9 @@ async function loadOthers() {
 }
 // 내 그림 중 공유를 켠 것만 올리기 (알람 설정은 빼고)
 function cloudSaveShared(inst, items) {
-  const pub = items.filter(d => d.shared).map(d => { const c = { ...d }; delete c.alert; delete c.shared; delete c.hide; return c; });
+  const pub = items.filter(d => d.shared).map(d => { const c = { ...d }, A = d.alert; delete c.alert; delete c.shared; delete c.hide;
+    if (d.type === 'fib' && A && A.rOn) c.alert = { rOn:1, rules:A.rules, rshow:A.rshow, rdone:A.rdone, rend:A.rend };   // 단계 알림 메시지는 보이게 (알람 설정 자체는 빼고)
+    return c; });
   sbc.from('shared_drawings').upsert({ user_id:user.id, inst, items:pub, updated_at:new Date().toISOString() }, { onConflict:'user_id,inst' })
     .then(({ error }) => { if (error && pub.length) toast('그림 공유 저장 실패 (update-3.sql 실행했는지 확인): ' + errText(error), false); }, () => {});
 }
@@ -2438,6 +2443,7 @@ function tgForm() {
   const list = drawings.map((d, i) => d.alert ? `<tr><td>${{ trend:'추세선', hline:d.ray ? '수평 레이' : '수평선', fib:'피보 ' + fibName(d) + ' ' + [d.alert.on ? (d.alert.levels || []).join(', ') : '', d.alert.rOn ? '단계 알림 ' + fibRules(d.alert).length + '개' : ''].filter(Boolean).join(' · ') }[d.type] || ''}</td>
       <td>${{ any:'벗어나면', up:'위로 돌파', down:'아래로 이탈' }[d.alert.dir] || ''}${d.alert.basis === 'close' ? ' · ' + escH(d.alert.tf || '') + ' 마감' : ''}</td>
       <td>${escH(d.alert.memo || '')}</td>
+      <td class="oic" title="${[d.lock ? '잠금' : '', d.shared || d.alert.share ? '공유' : ''].filter(Boolean).join(' · ')}">${d.lock ? '🔒' : ''}${d.shared || d.alert.share ? '👥' : ''}</td>
       <td><label class="ck"><input type="checkbox" data-aon="${i}" ${d.alert.on ? 'checked' : ''}> 켜짐</label></td>
       <td><button type="button" class="del" data-adel="${i}" title="알람 지우기">✕</button></td></tr>` : '').join('');
   const log = alertLog.slice(0, 10).map(a => `<li>${escH(a.t)} · ${escH(a.title)} · ${escH(a.price)} · ${escH(a.res)}</li>`).join('');
@@ -2616,10 +2622,10 @@ function openTg() {
 const maDirT = { up:'골든크로스', down:'데드크로스', any:'골든·데드' };
 async function loadMa() {
     if (!user || !$('maList')) return;
-    const { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, p, dir, repeat, memo, enabled').eq('user_id', user.id).eq('kind', 'ma');
+    const { data, error } = await sbc.from('alert_lines').select('*').eq('user_id', user.id).eq('kind', 'ma');
     if (!$('maList')) return;
     $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
-      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}</td>
+      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}${r.shared ? ' · 👥 공유' : ''}</td>
           <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>
           <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
           <td><button type="button" class="del" data-madel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
