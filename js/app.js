@@ -1050,7 +1050,7 @@ function fibDepth(d) {
   let mx = null; for (let i = from; i < n; i++) { const v = lv(span > 0 ? candles[i].h : candles[i].l); if (mx == null || v > mx) mx = v; }
   return { now:lv(candles[n - 1].c), max:mx };
 }
-const fibName = d => `${fibTag(d)} ${fibDir(d) === 'up' ? '상승' : '하락'}`;
+const fibName = d => `${d.nm ? d.nm + ' · ' : ''}${fibTag(d)} ${fibDir(d) === 'up' ? '상승' : '하락'}`;   // d.nm = 직접 붙인 이름
 const fibVis = d => d.type !== 'fib' || S.show['f' + fibSc(d)] !== 0;
 // 선 굵기(d.w 1~4)와 모양(d.ls: 실선 / dash 파선 / dot 점선)
 const DASH = { dash:'7 5', dot:'1.5 4' };
@@ -1165,7 +1165,7 @@ function shapeSVG(d, i, V, preview) {
     if (!preview || i === -2) out += ruleSVG(d, V);           // -2 = 다른 사람이 공유한 그림
     {                                                        // 크기·방향 이름표 (예: M-2 하락 목표)
       const fc = FS_COL[fibSc(d)], up = fibDir(d) === 'up', dp = preview && i === -1 ? null : fibDepth(d);
-      const txt = `${fibTag(d)} ${up ? '▲ 상승' : '▼ 하락'}` + (dp ? ` · 현재 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최대 ${dp.max.toFixed(3)}` : '') : '');
+      const txt = `${d.nm ? d.nm + ' · ' : ''}${fibTag(d)} ${up ? '▲ 상승' : '▼ 하락'}` + (dp ? ` · 현재 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최대 ${dp.max.toFixed(3)}` : '') : '');
       const tx = Math.max(g.x + 2, Math.min(x1, x2)), ty = Math.min(y1, y2) - 8, tw = [...txt].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.8), 12);
       if (S.show.ftag !== 0 || i === sel) out += `<g class="ftag"><rect x="${tx}" y="${ty - 14}" width="${tw}" height="18" rx="4" fill="${fc}" fill-opacity="0.92"/><text x="${tx + 6}" y="${ty - 1}" fill="#0e1116">${txt}</text></g>`;
     }
@@ -1406,6 +1406,11 @@ function ruleFired(d) {                          // 울린 단계 (서버가 끄
   const A = d.alert || {}, dn = { ...(A.rdone || {}) };
   if (!d._by) for (const x of fibRules(A)) if (firedOnce.has(d.id + "~c" + ruleKey(x))) dn[ruleKey(x)] = true;
   return dn;
+}
+function rulesReset(d) {                         // 울린 단계 기록 지우기 → 다시 켜짐 (서버 알림도 다시 켜짐)
+  const A = d.alert; if (!A) return;
+  for (const k of Object.keys({ ...(A.rdone || {}), ...ruleFired(d) })) firedOnce.delete(d.id + '~c' + k);
+  delete A.rdone; delete A.rend; saveDrawings(); changed();
 }
 function setRules(d, rs, show) {                 // 단계 알림 저장: 표가 바뀌면 울린 기록을 지우고 처음부터 다시
   rs = normRules(rs); const A0 = d.alert || {}, same = !!A0.rOn && JSON.stringify(normRules(A0.rules)) === JSON.stringify(rs);
@@ -1935,6 +1940,7 @@ function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 �
         + `<td><input type="text" data-rm maxlength="40" value="${escH(x.m || '')}" placeholder="보낼 메시지"${dn && dn[ruleKey(x)] ? ' class="fired" title="이미 울린 단계"' : ''}></td><td class="cc"><input type="checkbox" data-re${x.e ? ' checked' : ''}></td><td><button type="button" class="del" data-xdel="${k}" title="지우기">✕</button></td></tr>`).join('')
       + `</tbody></table><button type="button" class="add" id="fXadd">+ 알림만 추가</button>
     <p class="hint" style="margin:4px 0 8px">알림: 기본은 자동 (어느 쪽으로든 닿으면) · 없음 = 이 레벨은 알리지 않음 · 메시지가 없으면 차트에는 레벨선 위 종 아이콘만 · 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
+    ${dn && Object.keys(dn).length ? `<div class="frow"><button type="button" class="add" id="fRreset" title="울려서 꺼진 알림을 다시 켜고 처음부터 감시">↺ 울린 알림 다시 켜기 (${Object.keys(dn).length}개)</button></div>` : ''}
     <div class="frow wrap">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}
       <label>기준 <select id="fRb"><option value="price">실시간 (닿는 순간)</option><option value="close"${RR.basis === 'close' ? ' selected' : ''}>${escH(RR.basis === 'close' ? RR.tf : S.tf)} 봉 마감</option></select></label>
       ${user ? ck('fRsh', RR.share, '👥 알림 공유 (다른 사람 텔레그램에도)') : ''}</div>
@@ -1972,6 +1978,7 @@ function openFib(i) {
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
     if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
     readFs();
+    if (d && $('fNm')) { const nm = $('fNm').value.trim().slice(0, 20); if (nm) d.nm = nm; else delete d.nm; }
     const ucv = $('fUcv'); if (d && ucv && ucv.value !== ucv.defaultValue) { d.uc = ucv.value; ucv.defaultValue = ucv.value; const lb = ucv.closest('label'); lb.classList.add('on'); lb.querySelector('.csw').style.background = ucv.value; for (const x of $('dlgBody').querySelectorAll('[data-cuc]')) x.classList.remove('on'); $('dlgBody').querySelector('.dt.fibt').closest('div').classList.add('unic'); }
     if (d) { d.fib = F; changed(); }
   };
@@ -1984,6 +1991,7 @@ function openFib(i) {
     if (!d) return '';
     const k = fibSc(d), n = fnOf(d), fd = d.fd || '', auto = fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락', uc = d.uc;
     return `<div class="fset2">
+      <div class="frow"><span class="flab">이름</span><input type="text" id="fNm" maxlength="20" value="${escH(d.nm || '')}" placeholder="예: 4시간 하락 파동 (알림에 이 이름이 붙어요)" style="flex:1;min-width:0"></div>
       <div class="frow"><span class="flab">구분</span>${FS_OPTS.map(([x, m]) => chip('data-cfs', x + m, x === k && m === n, `<i class="csw" style="background:${FS_COL[x]};width:8px;height:8px;border-radius:50%"></i>` + fsOptName(x, m))).join('')}</div>
       <div class="frow"><span class="flab">방향</span>${chip('data-cfd', '', !fd, '자동 (' + auto + ')')}${chip('data-cfd', 'up', fd === 'up', '▲ 상승')}${chip('data-cfd', 'down', fd === 'down', '▼ 하락')}</div>
       <div class="frow"><span class="flab">색</span>${chip('data-cuc', '0', !uc && !fsUni(d), '레벨별')}${k !== 'N' ? chip('data-cuc', 's', !uc && fsUni(d), `<i class="csw" style="background:${FS_COL[k]}"></i>${fsShort(k)} 공통색`) : ''}
@@ -1991,7 +1999,7 @@ function openFib(i) {
       ${k !== 'N' ? `<div class="frow"><button type="button" class="fbulk" data-cbulk="1">모든 ${fsShort(k)} 피보에 적용</button></div>` : ''}
       <input type="hidden" id="fFs" value="${k}"><input type="hidden" id="fFn" value="${n}"><input type="hidden" id="fFd" value="${fd}"></div>`;
   };
-  const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd, uc:d.uc } : null;
+  const fsBefore = d ? { fs:d.fs, fn:d.fn, fd:d.fd, uc:d.uc, nm:d.nm } : null;
   const fsShowBefore = JSON.stringify({ fsc:S.show.fsc, fsu:S.show.fsu });
   const readFs = () => { if (!d || !$('fFs')) return; const n = +$('fFn').value; setFsN(d, $('fFs').value, n); const v = $('fFd').value; if (v) d.fd = v; else delete d.fd; setLastFs(d.fs, n); fibToolMark(); };
   const chipClick = e => {
@@ -2017,6 +2025,7 @@ function openFib(i) {
       if (chipClick(e)) return;
       const del = e.target.closest('[data-del]');
       if (del) { read(); F.levels.splice(+del.dataset.del, 1); if (RR) RR.splice(+del.dataset.del, 1); redraw(); }
+      if (e.target.id === 'fRreset') { read(); rulesReset(d); redraw(); return; }
       const xd = e.target.closest('[data-xdel]');
       if (xd) { read(); RR.extra.splice(+xd.dataset.xdel, 1); redraw(); return; }
       if (e.target.id === 'fXadd') { read(); RR.extra.push({ v:0.1, w:'a', m:'', e:0 }); redraw(); return; }
@@ -2026,7 +2035,7 @@ function openFib(i) {
       if (!d.alert) { d.id = d.id || newId(); d.alert = { ...ALERT_DEF, on:false, levels:[] }; }
       if (d.alert) { d.alert.rset = 1; if (RR.basis === 'close') { d.alert.rbasis = 'close'; d.alert.rtf = RR.tf; } else { delete d.alert.rbasis; delete d.alert.rtf; } if (user) d.alert.share = !!RR.share; }
       saveDrawings(); save(); changed(); } else setFibDef(F); },
-    cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
+    cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc', 'nm']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
     saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '기본값으로 저장'; }, 1500); },
   });
@@ -2066,7 +2075,7 @@ function syncAlerts() {
   if (!user || !sbc) return;
   const inst = S.inst, uid0 = user.id, T = v => v == null ? null : Math.round(v);
   const rows = alertTargets().map(({ id, d, A, kind, line, label, dir, once, done, memo, basis, tf, on }) => ({
-    user_id:uid0, id, inst, kind, label,
+    user_id:uid0, id, inst, kind, label:String(label || '').slice(0, 40),
     a_t:kind === 'trend' ? T(d.a.t) : null, a_p:kind === 'trend' ? d.a.p : null,
     b_t:kind === 'trend' ? T(d.b.t) : null, b_p:kind === 'trend' ? d.b.p : null,
     p:kind === 'trend' ? null : line.p, ext_r:kind === 'trend' && !!d.extR,
