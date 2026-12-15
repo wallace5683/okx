@@ -1407,6 +1407,13 @@ function ruleFired(d) {                          // 울린 단계 (서버가 끄
   if (!d._by) for (const x of fibRules(A)) if (firedOnce.has(d.id + "~c" + ruleKey(x))) dn[ruleKey(x)] = true;
   return dn;
 }
+function setRules(d, rs, show) {                 // 단계 알림 저장: 표가 바뀌면 울린 기록을 지우고 처음부터 다시
+  rs = normRules(rs); const A0 = d.alert || {}, same = !!A0.rOn && JSON.stringify(normRules(A0.rules)) === JSON.stringify(rs);
+  if (!d.alert) { if (!rs.length) return; d.id = d.id || newId(); d.alert = { ...ALERT_DEF, on:false, levels:[] }; }
+  const A = d.alert; A.rules = rs; if (rs.length) A.rOn = 1; else delete A.rOn;
+  if (show === false) A.rshow = 0; else if (show === true) delete A.rshow;
+  if (!same) { delete A.rdone; delete A.rend; for (const x of rs) firedOnce.delete(d.id + '~c' + ruleKey(x)); }
+}
 function ruleTargets(d) {
   const A = d.alert, td = fibDir(d), od = td === 'up' ? 'down' : 'up', dn = A.rdone || {}, T = fibRules(A), seen = new Set(), out = [];
   for (const x of T) {
@@ -1877,15 +1884,20 @@ function openInd(g = 'dc') {
 $('toggles').addEventListener('click', e => { const b = e.target.closest('[data-iset]'); if (b) { e.preventDefault(); openInd(b.dataset.iset); } });
  
 // 피보나치 설정: 레벨 추가·삭제·켜기/끄기·색, 가격/레벨 표시, 배경, 좌우 연장, 뒤집기
-function fibForm(F) {
+function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 알림 {w, m, e} (그린 피보를 고칠 때만), dn: 울린 단계
   const ck = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
-  return `<table class="dt fibt"><thead><tr><th>표시</th><th>레벨</th><th>색</th><th></th></tr></thead><tbody>`
-    + F.levels.map((l, r) => `<tr data-r="${r}">
+  const rc = !!RR, opt = (w0) => `<option value="">-</option>` + Object.entries(RULE_W).map(([w, t]) => `<option value="${w}"${w0 === w ? ' selected' : ''}>${t}</option>`).join('');
+  return `<table class="dt fibt${rc ? ' fibr' : ''}"><thead><tr><th>표시</th><th>레벨</th><th>색</th>${rc ? '<th>알림</th><th>메시지</th><th title="울리면 이 피보의 나머지 단계 알림도 멈춤">종료</th>' : ''}<th></th></tr></thead><tbody>`
+    + F.levels.map((l, r) => { const x = rc ? RR[r] || {} : null, fired = rc && x.w && dn && dn[ruleKey({ v:l.v, w:x.w, e:x.e })];
+      return `<tr data-r="${r}">
       <td><input type="checkbox" ${l.on ? 'checked' : ''}></td>
       <td><input type="number" step="0.001" value="${l.v}"></td>
       <td><input type="color" value="${esc(l.c)}"></td>
-      <td><button type="button" class="del" data-del="${r}" title="레벨 지우기">✕</button></td></tr>`).join('')
+      ${rc ? `<td><select data-rw>${opt(x.w || '')}</select></td><td><input type="text" data-rm maxlength="40" value="${escH(x.m || '')}" placeholder="${fired ? '울림' : '보낼 메시지'}"${fired ? ' class="fired" title="이미 울린 단계"' : ''}></td><td class="cc"><input type="checkbox" data-re${x.e ? ' checked' : ''}></td>` : ''}
+      <td><button type="button" class="del" data-del="${r}" title="레벨 지우기">✕</button></td></tr>`; }).join('')
     + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
+    ${rc ? `<p class="hint" style="margin:4px 0 8px">알림: 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 자동 = 어느 쪽이든 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
+    <div class="frow">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}</div>` : ''}
     <div class="frow wrap">${ck('fPrice', F.price, '가격 표시')}${ck('fLabel', F.label, '레벨 표시')}${ck('fFill', F.fill, '배경 채우기')}
     ${ck('fExtL', F.extL, '왼쪽으로 연장')}${ck('fExtR', F.extR, '오른쪽으로 연장')}${ck('fRev', F.rev, '뒤집기 (0과 1 바꾸기)')}</div>
     <div class="frow"><label>라벨 위치 <select id="fLpos"><option value="">왼쪽</option><option value="R" ${F.lpos === 'R' ? 'selected' : ''}>오른쪽</option></select></label><label>글자 크기 ${FZ_SEL('fFz', F.fz)}</label></div>`;
@@ -1894,11 +1906,21 @@ function openFib(i) {
   const d = i == null ? null : drawings[i];
   let F = padFib(d ? fibOf(d) : fibTemplate());
   const before = structuredClone(F);
+  // 단계 알림: 레벨 줄마다 하나 (같은 레벨의 두 번째 조건 등 줄에 안 맞는 것은 그대로 둠)
+  let RR = null, extra = [];
+  if (d) {
+    const rs = d.alert && Array.isArray(d.alert.rules) ? normRules(d.alert.rules) : [], used = new Set();
+    RR = F.levels.map(l => { const k = rs.findIndex((x, j) => !used.has(j) && Math.abs(x.v - l.v) < 1e-9); if (k < 0) return {}; used.add(k); return { ...rs[k] }; });
+    extra = rs.filter((x, j) => !used.has(j));
+    RR.show = !(d.alert && d.alert.rshow === 0);
+  }
   const read = () => {
-    F.levels = [...$('dlgBody').querySelectorAll('tr[data-r]')].map(tr => {
+    const trs = [...$('dlgBody').querySelectorAll('tr[data-r]')];
+    F.levels = trs.map(tr => {
       const [on, v, c] = tr.querySelectorAll('input');
       return { on:on.checked, v:num(v.value, 0), c:c.value };
     });
+    if (RR) { const sh = RR.show; RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh; }
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
     if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
@@ -1907,6 +1929,7 @@ function openFib(i) {
     if (d) { d.fib = F; changed(); }
   };
   const redraw = () => { $('dlgBody').innerHTML = fibForm2(F); if (d) { d.fib = F; changed(); } };
+  const rulesOut = () => [...F.levels.map((l, r) => RR[r] && RR[r].w ? { v:l.v, ...RR[r] } : null).filter(Boolean), ...extra];
   let done = false;
   // 위쪽: 크기·번호·방향·색을 버튼으로 바로 고르기 (드롭다운 대신)
   const chip = (attr, v, on, html, st = '') => `<button type="button" class="fchip${on ? ' on' : ''}" ${attr}="${v}" ${st}>${html}</button>`;
@@ -1940,16 +1963,16 @@ function openFib(i) {
     setLastFs(fibSc(d), fnOf(d)); applyFsCol(); buildLegend(); fibToolMark(); selBarKey = '';
     redraw(); $('dlgTitle').textContent = `피보나치 되돌림 설정 · ${fibTag(d)}`; return true;
   };
-  const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + `<div class="${d && fsUni(d) ? 'unic' : ''}">${_fibForm(F2)}</div>`;
+  const _fibForm = fibForm; const fibForm2 = F2 => fsRow() + `<div class="${d && fsUni(d) ? 'unic' : ''}">${_fibForm(F2, RR, d ? ruleFired(d) : null)}</div>`;
   dlgOpen(d ? `피보나치 되돌림 설정 · ${fibTag(d)}` : '피보나치 되돌림 기본 설정', fibForm2(F), {
     live: read,
     click: e => {
       if (chipClick(e)) return;
       const del = e.target.closest('[data-del]');
-      if (del) { read(); F.levels.splice(+del.dataset.del, 1); redraw(); }
-      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); redraw(); }
+      if (del) { read(); F.levels.splice(+del.dataset.del, 1); if (RR) { const sh = RR.show; RR.splice(+del.dataset.del, 1); RR.show = sh; } redraw(); }
+      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) { const sh = RR.show; RR.push({}); RR.show = sh; } redraw(); }
     },
-    ok: () => { read(); done = true; if (d) { saveDrawings(); save(); } else setFibDef(F); },
+    ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show); saveDrawings(); save(); changed(); } else setFibDef(F); },
     cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
     saveDef: () => { read(); setFibDef(F); $('dlgSaveDef').textContent = '저장됨 ✓'; setTimeout(() => { $('dlgSaveDef').textContent = '기본값으로 저장'; }, 1500); },
@@ -2194,7 +2217,7 @@ function alertForm(d, A) {
     .map(l => `<label class="ck"><input type="checkbox" data-flv="${l.v}" ${(A.levels || [0.618]).includes(l.v) ? 'checked' : ''}> ${l.v} <small>(${fmtP(fibPrice(d, l.v))})</small></label>`).join('')}</div>`;
   const T = A.tp || {}, dp = d.type === 'fib' ? fibDepth(d) : null;
   const tpRows = d.type !== 'fib' ? '' : `${dp ? `<p class="hint" style="margin-top:8px">지금 위치: <b>${dp.now.toFixed(3)}</b>${dp.max != null ? ` · 끝점 이후 최고 <b>${dp.max.toFixed(3)}</b>` : ''} (0 = 끝점, 1 = 시작점, 1 넘으면 ${fibDir(d) === 'up' ? '상승' : '하락'} 목표 쪽)</p>` : ''}
-    <h3 style="margin-top:14px">단계 알림</h3>${rulesBlock(d, A)}<h3>레벨 알람</h3>`;
+    <p class="hint">단계 알림 메시지(레벨마다 돌파·복귀 등)는 피보나치 설정(⚙)의 레벨 표에서 정해요.${A.rOn ? ` 지금 ${fibRules(A).length}개 사용 중.` : ''}</p><h3>레벨 알람</h3>`;
   return `${tpRows}<div class="frow"><label class="ck"><input type="checkbox" id="aOn" ${A.on ? 'checked' : ''}> ${d.type === 'fib' ? '레벨 알람 켜기' : '알람 켜기'}</label></div>${fibRows}
     <div class="frow"><label>조건 ${sel('aDir', [['any','어느 쪽이든 선을 벗어나면'],['up','위로 뚫고 올라가면'],['down','아래로 뚫고 내려가면']], A.dir)}</label></div>
     <div class="frow"><label>기준 ${sel('aBasis', [['price','실시간 가격 (바로 알림)'],['close', S.tf + ' 봉 마감 가격 (가짜 돌파 줄이기)']], A.basis === 'close' ? 'close' : 'price')}</label></div>
@@ -2241,12 +2264,7 @@ function openAlert(i) {
         d.alert.levels = [...$('dlgBody').querySelectorAll('[data-flv]')].filter(c => c.checked).map(c => +c.dataset.flv);
         if (!d.alert.levels.length) d.alert.on = false;
         for (const v of d.alert.levels) firedOnce.delete(d.id + '~' + v);
-        const rs = normRules(rulesRead()), rOn = $('rOn').checked ? 1 : 0;
-        d.alert.rules = rs; if (rOn && rs.length) d.alert.rOn = 1;
-        if (!$('rShow').checked) d.alert.rshow = 0;
-        const same = !!A.rOn && !!d.alert.rOn && JSON.stringify(normRules(A.rules)) === JSON.stringify(rs);
-        if (same) { if (A.rdone) d.alert.rdone = A.rdone; if (A.rend) d.alert.rend = A.rend; }   // 표를 그대로 두면 울린 단계 기록 유지
-        else for (const x of rs) firedOnce.delete(d.id + '~c' + ruleKey(x));                   // 바꾸면 처음부터 다시
+        for (const k of ['rules', 'rOn', 'rshow', 'rdone', 'rend']) if (A[k] != null) d.alert[k] = A[k];   // 단계 알림은 피보 설정에서 (그대로 둠)
       }
       if (d.type === 'trend') d.extR = $('aExt').checked;
       firedOnce.delete(d.id);
