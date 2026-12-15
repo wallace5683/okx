@@ -1905,7 +1905,12 @@ function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 �
       ${rc ? `<td><select data-rw>${opt(x.w || '')}</select></td><td><input type="text" data-rm maxlength="40" value="${escH(x.m || '')}" placeholder="${fired ? '울림' : '보낼 메시지'}"${fired ? ' class="fired" title="이미 울린 단계"' : ''}></td><td class="cc"><input type="checkbox" data-re${x.e ? ' checked' : ''}></td>` : ''}
       <td><button type="button" class="del" data-del="${r}" title="레벨 지우기">✕</button></td></tr>`; }).join('')
     + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
-    ${rc ? `<p class="hint" style="margin:4px 0 8px">알림: 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 자동 = 어느 쪽이든 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
+    ${rc ? `<h3 style="margin:12px 0 4px">레벨 선 없이 알림만</h3>
+    <table class="dt fibt fibr fibx"><thead><tr><th>레벨</th><th>알림</th><th>메시지</th><th>종료</th><th></th></tr></thead><tbody>`
+      + (RR.extra || []).map((x, k) => `<tr data-x="${k}"><td><input type="number" step="any" data-xv value="${escH(String(x.v))}"></td><td><select data-rw>${opt(x.w || 't').replace('<option value="">-</option>', '')}</select></td>`
+        + `<td><input type="text" data-rm maxlength="40" value="${escH(x.m || '')}" placeholder="보낼 메시지"${dn && dn[ruleKey(x)] ? ' class="fired" title="이미 울린 단계"' : ''}></td><td class="cc"><input type="checkbox" data-re${x.e ? ' checked' : ''}></td><td><button type="button" class="del" data-xdel="${k}" title="지우기">✕</button></td></tr>`).join('')
+      + `</tbody></table><button type="button" class="add" id="fXadd">+ 알림만 추가</button>
+    <p class="hint" style="margin:4px 0 8px">알림: 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 자동 = 어느 쪽이든 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
     <div class="frow wrap">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}
       <label>기준 <select id="fRb"><option value="price">실시간 (닿는 순간)</option><option value="close"${RR.basis === 'close' ? ' selected' : ''}>${escH(RR.basis === 'close' ? RR.tf : S.tf)} 봉 마감</option></select></label>
       ${user ? ck('fRsh', RR.share, '👥 알림 공유 (다른 사람 텔레그램에도)') : ''}</div>
@@ -1919,11 +1924,11 @@ function openFib(i) {
   let F = padFib(d ? fibOf(d) : fibTemplate());
   const before = structuredClone(F);
   // 단계 알림: 레벨 줄마다 하나 (같은 레벨의 두 번째 조건 등 줄에 안 맞는 것은 그대로 둠)
-  let RR = null, extra = [];
+  let RR = null;
   if (d) {
     const rs = d.alert && Array.isArray(d.alert.rules) ? normRules(d.alert.rules) : [], used = new Set();
     RR = F.levels.map(l => { const k = rs.findIndex((x, j) => !used.has(j) && Math.abs(x.v - l.v) < 1e-9); if (k < 0) return {}; used.add(k); return { ...rs[k] }; });
-    extra = rs.filter((x, j) => !used.has(j));
+    RR.extra = rs.filter((x, j) => !used.has(j));
     RR.show = !(d.alert && d.alert.rshow === 0);
     RR.basis = d.alert && d.alert.rbasis === 'close' ? 'close' : 'price'; RR.tf = (d.alert && d.alert.rtf) || S.tf; RR.share = !!(d.alert && d.alert.share);
   }
@@ -1933,8 +1938,10 @@ function openFib(i) {
       const [on, v, c] = tr.querySelectorAll('input');
       return { on:on.checked, v:num(v.value, 0), c:c.value };
     });
-    if (RR) { const sh = RR.show, bs = RR.basis, tf0 = RR.tf, sr = RR.share; RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh;
-      RR.basis = $('fRb') ? $('fRb').value : bs; RR.tf = RR.basis === 'close' && bs !== 'close' ? S.tf : tf0; RR.share = $('fRsh') ? $('fRsh').checked : sr; }
+    if (RR) { const sh = RR.show, bs = RR.basis, tf0 = RR.tf, sr = RR.share;
+      const ex = [...$('dlgBody').querySelectorAll('tr[data-x]')].map(tr => ({ v:tr.querySelector('[data-xv]').value, w:tr.querySelector('[data-rw]').value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 }));
+      RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh;
+      RR.extra = ex; RR.basis = $('fRb') ? $('fRb').value : bs; RR.tf = RR.basis === 'close' && bs !== 'close' ? S.tf : tf0; RR.share = $('fRsh') ? $('fRsh').checked : sr; }
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
     if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
@@ -1943,7 +1950,7 @@ function openFib(i) {
     if (d) { d.fib = F; changed(); }
   };
   const redraw = () => { $('dlgBody').innerHTML = fibForm2(F); if (d) { d.fib = F; changed(); } };
-  const rulesOut = () => [...F.levels.map((l, r) => RR[r] && RR[r].w ? { v:l.v, ...RR[r] } : null).filter(Boolean), ...extra];
+  const rulesOut = () => [...F.levels.map((l, r) => RR[r] && RR[r].w ? { v:l.v, ...RR[r] } : null).filter(Boolean), ...RR.extra];
   let done = false;
   // 위쪽: 크기·번호·방향·색을 버튼으로 바로 고르기 (드롭다운 대신)
   const chip = (attr, v, on, html, st = '') => `<button type="button" class="fchip${on ? ' on' : ''}" ${attr}="${v}" ${st}>${html}</button>`;
@@ -1984,6 +1991,9 @@ function openFib(i) {
       if (chipClick(e)) return;
       const del = e.target.closest('[data-del]');
       if (del) { read(); F.levels.splice(+del.dataset.del, 1); if (RR) RR.splice(+del.dataset.del, 1); redraw(); }
+      const xd = e.target.closest('[data-xdel]');
+      if (xd) { read(); RR.extra.splice(+xd.dataset.xdel, 1); redraw(); return; }
+      if (e.target.id === 'fXadd') { read(); RR.extra.push({ v:0.1, w:'o', m:'', e:0 }); redraw(); return; }
       if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) RR.push({}); redraw(); }
     },
     ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show);
@@ -2247,7 +2257,7 @@ function alertForm(d, A) {
       : '로그인하지 않아 이 페이지가 열려 있는 동안만 감시합니다.' + (sbc ? ' 위쪽 "로그인"을 하면 페이지를 닫아도 서버가 검사해요.' : '')}</p>`;
 }
 function openAlert(i) {
-  const d = drawings[i]; if (d && d.type === 'fib') { openFib(i); return; }    // 피보 알림은 피보 설정 창의 레벨 표에서
+  const d = drawings[i]; if (d && d.type === 'fib') { openFib(i); return; }    // 피보 알림은 피보 설정 창에서 (한 곳)
   if (!d || !['trend', 'hline'].includes(d.type)) return;
   const A = Object.assign({}, ALERT_DEF, d.alert || {});
   const hl = d.type === 'hline', p0 = d.p;
