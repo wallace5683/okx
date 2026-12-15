@@ -1814,11 +1814,30 @@ function dlgOpen(title, html, h) {
   $('dlgSaveDef').hidden = !h.saveDef; $('dlgReset').hidden = !h.reset;
   const ok = $('dlgOk'); ok.textContent = h.okText || '확인'; ok.classList.remove('sig', 'buy', 'sell'); if (h.okClass) ok.classList.add(...h.okClass);
   if (!dlg.open) dlg.showModal();
+  dlgPlace();
 }
 $('dlgOk').addEventListener('click', () => { dlgH.ok && dlgH.ok(); dlgH = {}; dlg.close(); });
 $('dlgCancel').addEventListener('click', () => { const h = dlgH; dlgH = {}; h.cancel && h.cancel(); dlg.close(); });
 dlg.addEventListener('close', () => { if (dlg.open) return; dlgH.cancel && dlgH.cancel(); dlgH = {}; });   // 늦게 온 닫힘 신호가 새 창을 건드리지 않게
 $('dlgReset').addEventListener('click', () => dlgH.reset && dlgH.reset());
+// 설정 창 옮기기: 제목줄을 끌면 움직임 (더블클릭하면 가운데로). 옮긴 자리는 새로고침 전까지 유지
+let dlgPos = null;
+function dlgPlace() {
+  if (!dlgPos) { for (const k of ['margin', 'left', 'top', 'right', 'bottom']) dlg.style[k] = ''; return; }
+  const w = dlg.offsetWidth, h = dlg.offsetHeight;
+  const x = w >= innerWidth - 12 ? 0 : Math.max(4 - w + 80, Math.min(innerWidth - 80, dlgPos.x)),   // 폰(화면 폭 창)은 위아래로만
+    y = Math.max(0, Math.min(innerHeight - 40, dlgPos.y));
+  Object.assign(dlg.style, { margin:'0', left:x + 'px', top:y + 'px', right:'auto', bottom:'auto' });
+}
+{
+  const t = $('dlgTitle'); let dr = null;
+  t.style.cursor = 'move'; t.style.touchAction = 'none'; t.title = '끌어서 창 옮기기 (더블클릭: 가운데로)';
+  t.addEventListener('pointerdown', e => { const r = dlg.getBoundingClientRect(); dr = { dx:e.clientX - r.left, dy:e.clientY - r.top }; t.setPointerCapture(e.pointerId); e.preventDefault(); });
+  t.addEventListener('pointermove', e => { if (!dr) return; dlgPos = { x:e.clientX - dr.dx, y:e.clientY - dr.dy }; dlgPlace(); });
+  t.addEventListener('pointerup', () => { dr = null; });
+  t.addEventListener('pointercancel', () => { dr = null; });
+  t.addEventListener('dblclick', () => { dlgPos = null; dlgPlace(); });
+}
 $('dlgSaveDef').addEventListener('click', () => dlgH.saveDef && dlgH.saveDef());
 $('dlgBody').addEventListener('input', () => dlgH.live && dlgH.live());
 $('dlgBody').addEventListener('change', () => dlgH.live && dlgH.live());
