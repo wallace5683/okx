@@ -1437,7 +1437,12 @@ function ruleSVG(d, V) {
     const p = fibPrice(d, +k), y = V.Y(p); if (y < g.y || y > g.y + g.height) continue;
     const lv = F.levels.find(l => Math.abs(l.v - +k) < 1e-9), col = esc(fsUni(d) || !lv ? fibUC(d) : lv.c);
     const done = end || xs.every(x => dn[ruleKey(x)]);
-    const part = xs.map(x => `<tspan${!done && dn[ruleKey(x)] ? ' fill-opacity="0.4"' : ''}>${escH(`${ruleW(x)} · ${x.m || '알림'}`)}</tspan>`).join('<tspan>  |  </tspan>');
+    const ms = xs.filter(x => x.m);
+    if (!ms.length) {                                          // 메시지 없는 알림: 레벨선 위에 종 아이콘만
+      const bx = Math.max(g.x + 2, Math.min(Math.max(V.X(d.a.t), V.X(d.b.t)), R) - 22);
+      out += `<g opacity="${done ? 0.35 : 1}">${bellSVG(bx, y - 18, col)}</g>`; continue;
+    }
+    const part = ms.map(x => `<tspan${!done && dn[ruleKey(x)] ? ' fill-opacity="0.4"' : ''}>${escH(`${ruleW(x)} · ${x.m}`)}</tspan>`).join('<tspan>  |  </tspan>');
     out += `<g opacity="${done ? 0.35 : 0.95}"><line x1="${Math.min(x0, R - 60)}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" stroke-width="1" stroke-dasharray="1 3"/>`
       + `<text class="cafst" x="${R - 6}" y="${y - 4}" text-anchor="end" fill="${col}">${escH(k)} ${part}  (${fmtP(p)})</text></g>`;
   }
@@ -1929,7 +1934,7 @@ function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 �
       + (RR.extra || []).map((x, k) => `<tr data-x="${k}"><td><input type="number" step="any" data-xv value="${escH(String(x.v))}"></td><td><select data-rw>${opt(x.w || 'a').replace('<option value="">없음</option>', '')}</select></td>`
         + `<td><input type="text" data-rm maxlength="40" value="${escH(x.m || '')}" placeholder="보낼 메시지"${dn && dn[ruleKey(x)] ? ' class="fired" title="이미 울린 단계"' : ''}></td><td class="cc"><input type="checkbox" data-re${x.e ? ' checked' : ''}></td><td><button type="button" class="del" data-xdel="${k}" title="지우기">✕</button></td></tr>`).join('')
       + `</tbody></table><button type="button" class="add" id="fXadd">+ 알림만 추가</button>
-    <p class="hint" style="margin:4px 0 8px">알림: 없음 = 이 레벨은 알리지 않음 (메시지를 쓰면 자동으로 바뀜) · 자동 = 어느 쪽으로든 닿으면 · 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
+    <p class="hint" style="margin:4px 0 8px">알림: 기본은 자동 (어느 쪽으로든 닿으면) · 없음 = 이 레벨은 알리지 않음 · 메시지가 없으면 차트에는 레벨선 위 종 아이콘만 · 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
     <div class="frow wrap">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}
       <label>기준 <select id="fRb"><option value="price">실시간 (닿는 순간)</option><option value="close"${RR.basis === 'close' ? ' selected' : ''}>${escH(RR.basis === 'close' ? RR.tf : S.tf)} 봉 마감</option></select></label>
       ${user ? ck('fRsh', RR.share, '👥 알림 공유 (다른 사람 텔레그램에도)') : ''}</div>
@@ -1946,7 +1951,8 @@ function openFib(i) {
   let RR = null;
   if (d) {
     const rs = d.alert && Array.isArray(d.alert.rules) ? normRules(d.alert.rules) : [], used = new Set();
-    RR = F.levels.map(l => { const k = rs.findIndex((x, j) => !used.has(j) && Math.abs(x.v - l.v) < 1e-9); if (k < 0) return {}; used.add(k); return { ...rs[k] }; });
+    const fresh = !(d.alert && d.alert.rset);                    // 아직 설정 창에서 알림을 정한 적 없으면 보이는 레벨은 기본 '자동'
+    RR = F.levels.map(l => { const k = rs.findIndex((x, j) => !used.has(j) && Math.abs(x.v - l.v) < 1e-9); if (k < 0) return fresh && l.on ? { w:'a', m:'', e:0 } : {}; used.add(k); return { ...rs[k] }; });
     RR.extra = rs.filter((x, j) => !used.has(j));
     RR.show = !(d.alert && d.alert.rshow === 0);
     RR.basis = d.alert && d.alert.rbasis === 'close' ? 'close' : 'price'; RR.tf = (d.alert && d.alert.rtf) || S.tf; RR.share = !!(d.alert && d.alert.share);
@@ -2014,10 +2020,11 @@ function openFib(i) {
       const xd = e.target.closest('[data-xdel]');
       if (xd) { read(); RR.extra.splice(+xd.dataset.xdel, 1); redraw(); return; }
       if (e.target.id === 'fXadd') { read(); RR.extra.push({ v:0.1, w:'a', m:'', e:0 }); redraw(); return; }
-      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) RR.push({}); redraw(); }
+      if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) RR.push({ w:'a', m:'', e:0 }); redraw(); }
     },
     ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show);
-      if (d.alert) { if (RR.basis === 'close') { d.alert.rbasis = 'close'; d.alert.rtf = RR.tf; } else { delete d.alert.rbasis; delete d.alert.rtf; } if (user) d.alert.share = !!RR.share; }
+      if (!d.alert) { d.id = d.id || newId(); d.alert = { ...ALERT_DEF, on:false, levels:[] }; }
+      if (d.alert) { d.alert.rset = 1; if (RR.basis === 'close') { d.alert.rbasis = 'close'; d.alert.rtf = RR.tf; } else { delete d.alert.rbasis; delete d.alert.rtf; } if (user) d.alert.share = !!RR.share; }
       saveDrawings(); save(); changed(); } else setFibDef(F); },
     cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
