@@ -507,3 +507,4 @@ body.touch #legend .lg{background:rgba(14,17,22,.6)}
 .fibx th:nth-child(1),.fibx td:nth-child(1){width:74px}.fibx th:nth-child(2),.fibx td:nth-child(2){width:72px}.fibx th:nth-child(4),.fibx td:nth-child(4){width:36px}.fibx th:nth-child(5),.fibx td:nth-child(5){width:26px}
 @media(max-width:600px){.fibx th:nth-child(2),.fibx td:nth-child(2){width:60px}.fibx th:nth-child(4),.fibx td:nth-child(4){width:28px}}
 .fibx th:nth-child(3),.fibx td:nth-child(3){width:auto}
+.unic .fibx th:nth-child(3),.unic .fibx td:nth-child(3){display:table-cell}

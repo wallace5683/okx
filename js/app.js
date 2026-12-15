@@ -1895,7 +1895,7 @@ $('toggles').addEventListener('click', e => { const b = e.target.closest('[data-
 // 피보나치 설정: 레벨 추가·삭제·켜기/끄기·색, 가격/레벨 표시, 배경, 좌우 연장, 뒤집기
 function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 알림 {w, m, e} (그린 피보를 고칠 때만), dn: 울린 단계
   const ck = (id, on, label) => `<label class="ck"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
-  const rc = !!RR, opt = (w0) => `<option value="">-</option>` + Object.entries(RULE_W).map(([w, t]) => `<option value="${w}"${w0 === w ? ' selected' : ''}>${t}</option>`).join('');
+  const rc = !!RR, opt = (w0) => `<option value="">없음</option>` + Object.entries(RULE_W).map(([w, t]) => `<option value="${w}"${w0 === w ? ' selected' : ''}>${t}</option>`).join('');
   return `<table class="dt fibt${rc ? ' fibr' : ''}"><thead><tr><th>표시</th><th>레벨</th><th>색</th>${rc ? '<th>알림</th><th>메시지</th><th title="울리면 이 피보의 나머지 단계 알림도 멈춤">종료</th>' : ''}<th></th></tr></thead><tbody>`
     + F.levels.map((l, r) => { const x = rc ? RR[r] || {} : null, fired = rc && x.w && dn && dn[ruleKey({ v:l.v, w:x.w, e:x.e })];
       return `<tr data-r="${r}">
@@ -1907,10 +1907,10 @@ function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 �
     + `</tbody></table><button type="button" class="add" id="fAdd">+ 레벨 추가</button>
     ${rc ? `<h3 style="margin:12px 0 4px">레벨 선 없이 알림만</h3>
     <table class="dt fibt fibr fibx"><thead><tr><th>레벨</th><th>알림</th><th>메시지</th><th>종료</th><th></th></tr></thead><tbody>`
-      + (RR.extra || []).map((x, k) => `<tr data-x="${k}"><td><input type="number" step="any" data-xv value="${escH(String(x.v))}"></td><td><select data-rw>${opt(x.w || 't').replace('<option value="">-</option>', '')}</select></td>`
+      + (RR.extra || []).map((x, k) => `<tr data-x="${k}"><td><input type="number" step="any" data-xv value="${escH(String(x.v))}"></td><td><select data-rw>${opt(x.w || 'a').replace('<option value="">없음</option>', '')}</select></td>`
         + `<td><input type="text" data-rm maxlength="40" value="${escH(x.m || '')}" placeholder="보낼 메시지"${dn && dn[ruleKey(x)] ? ' class="fired" title="이미 울린 단계"' : ''}></td><td class="cc"><input type="checkbox" data-re${x.e ? ' checked' : ''}></td><td><button type="button" class="del" data-xdel="${k}" title="지우기">✕</button></td></tr>`).join('')
       + `</tbody></table><button type="button" class="add" id="fXadd">+ 알림만 추가</button>
-    <p class="hint" style="margin:4px 0 8px">알림: 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 자동 = 어느 쪽이든 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
+    <p class="hint" style="margin:4px 0 8px">알림: 없음 = 이 레벨은 알리지 않음 (메시지를 쓰면 자동으로 바뀜) · 자동 = 어느 쪽으로든 닿으면 · 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
     <div class="frow wrap">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}
       <label>기준 <select id="fRb"><option value="price">실시간 (닿는 순간)</option><option value="close"${RR.basis === 'close' ? ' selected' : ''}>${escH(RR.basis === 'close' ? RR.tf : S.tf)} 봉 마감</option></select></label>
       ${user ? ck('fRsh', RR.share, '👥 알림 공유 (다른 사람 텔레그램에도)') : ''}</div>
@@ -1940,7 +1940,8 @@ function openFib(i) {
     });
     if (RR) { const sh = RR.show, bs = RR.basis, tf0 = RR.tf, sr = RR.share;
       const ex = [...$('dlgBody').querySelectorAll('tr[data-x]')].map(tr => ({ v:tr.querySelector('[data-xv]').value, w:tr.querySelector('[data-rw]').value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 }));
-      RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh;
+      RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); if (w && !w.value && tr.querySelector('[data-rm]').value.trim()) w.value = 'a';   // 메시지를 쓰면 조건은 자동으로
+      return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh;
       RR.extra = ex; RR.basis = $('fRb') ? $('fRb').value : bs; RR.tf = RR.basis === 'close' && bs !== 'close' ? S.tf : tf0; RR.share = $('fRsh') ? $('fRsh').checked : sr; }
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
@@ -1993,7 +1994,7 @@ function openFib(i) {
       if (del) { read(); F.levels.splice(+del.dataset.del, 1); if (RR) RR.splice(+del.dataset.del, 1); redraw(); }
       const xd = e.target.closest('[data-xdel]');
       if (xd) { read(); RR.extra.splice(+xd.dataset.xdel, 1); redraw(); return; }
-      if (e.target.id === 'fXadd') { read(); RR.extra.push({ v:0.1, w:'o', m:'', e:0 }); redraw(); return; }
+      if (e.target.id === 'fXadd') { read(); RR.extra.push({ v:0.1, w:'a', m:'', e:0 }); redraw(); return; }
       if (e.target.id === 'fAdd') { read(); const mx = Math.max(0, ...F.levels.map(l => l.v)); F.levels.push({ v:+(mx + 0.5).toFixed(3), on:true, c:'#9598a1' }); if (RR) RR.push({}); redraw(); }
     },
     ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show);
