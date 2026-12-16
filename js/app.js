@@ -38,7 +38,7 @@ const IND_DEF = {
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:2000, barsV:2, rulerAhead:80, ind:IND_DEF,
-  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,sma2:1,bg:1,f1:1,f2:1,f3:1,mid:0,ruler:1,info:0,xpc:1,xmb:0,fN:1,fL:1,fM:1,fS:1,tl:0,tlV:1} };
+  show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:1,ll3:1,sma:1,sma2:1,bg:1,f1:1,f2:1,f3:1,mid:0,md1:0,md2:0,md3:0,ruler:1,info:0,xpc:1,xmb:0,fN:1,fL:1,fM:1,fS:1,tl:0,tlV:1} };
 const BAR_OPTS = [1000, 2000, 3000, 5000];    // 불러올 봉 선택지 (기본 2000)
 // 기본을 3000 → 2000으로 바꿈: 예전 기본값(3000)을 그대로 쓰던 저장값은 2000으로
 const barsMig = (b, raw) => raw && raw.barsV !== 2 && (+b === 3000 || !b) ? 2000 : (BAR_OPTS.includes(+b) ? +b : 2000);
@@ -62,13 +62,14 @@ const fibUC = d => d.uc || FS_COL[fibSc(d)];
 const FS_KEYS = ['N', 'L', 'M', 'S'], fsShort = k => k === 'N' ? '일반' : k;
 const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
   ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol], ['sma2', `SMA ${d.sma2Len}${sfx}`, d.sma2Col]]; };
-const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
+const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'md1', 'md2', 'md3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
   return [
     ['hh1',`HH1 (${p[0]} 상단)`,d.up[0]], ['ll1',`LL1 (${p[0]} 하단)`,d.lo[0]],
     ['hh2',`HH2 (${p[1]} 상단)`,d.up[1]], ['ll2',`LL2 (${p[1]} 하단)`,d.lo[1]],
     ['hh3',`HH3 (${p[2]} 상단)`,d.up[2]], ['ll3',`LL3 (${p[2]} 하단)`,d.lo[2]],
+    ['md1',`중심선 ${p[0]}`,d.up[0]], ['md2',`중심선 ${p[1]}`,d.up[1]], ['md3',`중심선 ${p[2]}`,d.up[2]],
     ['bg',`${p[d.bg]} 배경색`,'#7a7f8a'],
     ['f1',`미래선 ${p[0]}`,d.up[0]], ['f2',`미래선 ${p[1]}`,d.up[1]], ['f3',`미래선 ${p[2]}`,d.up[2]],
     ['mid','미래 중간선','#9aa'], ['ruler','10% 눈금자','#ccc'], ['info','데이터 창','#9aa'],
@@ -535,6 +536,7 @@ function render() {
     line('HH1', hh1, d.up[0], d.w[0], dcOn && sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], dcOn && sh.ll1),
     line('HH2', hh2, d.up[1], d.w[1], dcOn && sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], dcOn && sh.ll2),
     line('HH3', hh3, d.up[2], d.w[2], dcOn && sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], dcOn && sh.ll3),
+    ...[0, 1, 2].map(k => line('DC중심' + (k + 1), mid(dc[k][0], dc[k][1]), d.up[k], 1, dcOn && sh['md' + (k + 1)], { lineStyle:{ color:d.up[k], width:1, type:'dashed', opacity:0.85 } })),
     fut('미래HH3', pr.h3, d.up[2], dcOn && sh.f3), fut('미래LL3', pr.l3, d.lo[2], dcOn && sh.f3),
     fut('미래HH2', pr.h2, d.up[1], dcOn && sh.f2), fut('미래LL2', pr.l2, d.lo[1], dcOn && sh.f2),
     fut('미래HH1', pr.h1, d.up[0], dcOn && sh.f1), fut('미래LL1', pr.l1, d.lo[0], dcOn && sh.f1),
@@ -1064,7 +1066,16 @@ function shapeSVG(d, i, V, preview) {
   const handle = (x, y, h) => !on ? '' : touchUI
     ? `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="9" stroke="${col}"/><circle class="h hbig" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="22"/>`
     : `<circle class="h" data-i="${i}" data-h="${h}" cx="${x}" cy="${y}" r="5" stroke="${col}"/>`;
-  if (d.type === 'pos') return posSVG(d, i, V, on, preview);   // 포지션: 점 + 진입선 + 피보마다 조정 %
+  if (d.type === 'pos') return posSVG(d, i, V, on, preview);
+  if (d.type === 'fibbox') {                                    // 피보 영역 고르는 중: 끈 구간 + 그 안의 최고·최저
+    const xa = V.X(d.a.t), xb = V.X(d.b.t), L = Math.min(xa, xb), W = Math.abs(xb - xa);
+    let h = -Infinity, l = Infinity; const n = candles.length, i0 = Math.max(0, Math.round(tToIdx(Math.min(d.a.t, d.b.t)))), i1 = Math.min(n - 1, Math.round(tToIdx(Math.max(d.a.t, d.b.t))));
+    for (let k = i0; k <= i1; k++) { if (candles[k].h > h) h = candles[k].h; if (candles[k].l < l) l = candles[k].l; }
+    out += `<rect x="${L}" y="${g.y}" width="${W}" height="${g.height}" fill="#2962ff" fill-opacity="0.08" stroke="#2962ff" stroke-dasharray="4 3"/>`;
+    if (isFinite(h)) { const up = fibADir === 'up';
+      for (const [p, t] of [[h, up ? '1' : '0'], [l, up ? '0' : '1']]) out += `<line x1="${L}" y1="${V.Y(p)}" x2="${L + W}" y2="${V.Y(p)}" stroke="#d7dde5" stroke-dasharray="2 2"/><text class="cafst" x="${L + W + 4}" y="${V.Y(p) + 4}" fill="#d7dde5">${t} (${fmtP(p)})</text>`; }
+    return out;
+  }   // 포지션: 점 + 진입선 + 피보마다 조정 %
   if (d.type === 'text') {                                      // 글자: 찍은 시각·가격에 붙어 다님
     const x = V.X(d.a.t), y = V.Y(d.a.p), fz = d.fsz || 14, lines = String(d.txt || '').split('\n');
     const w = Math.max(...lines.map(l => [...l].reduce((m, ch) => m + (ch.charCodeAt(0) > 255 ? fz : fz * 0.6), 0))) + 12, h = lines.length * fz * 1.3 + 8;
@@ -1358,7 +1369,9 @@ function toolClick(e) {
   const t = b.dataset.tool;
   if (t === 'posC') { fibToolPop(false); setTool('cursor'); posClose(); return; }
   if (t === 'posL' || t === 'posS') { posSide = t === 'posL' ? 'long' : 'short'; try { localStorage.setItem('okxpside', posSide); } catch {} }
-  if (t === 'fib') { const open = !fibPop.hidden; setTool('fib'); fibToolPop(!open); return; }
+  if (t === 'fib') { const open = !fibPop.hidden; fibAPop(false); setTool('fib'); fibToolPop(!open); return; }
+  if (t === 'fibA') { const open = !fibAP.hidden; fibToolPop(false); setTool('fibA'); fibAPop(!open); return; }
+  fibAPop(false);
   fibToolPop(false); setTool(t);
 }
 $('tools').addEventListener('click', toolClick);
@@ -1380,6 +1393,31 @@ function fibToolPop(on) {
   const h = fibPop.offsetHeight, w = fibPop.offsetWidth;
   fibPop.style.left = Math.min(r.right + 6, innerWidth - w - 4) + 'px';
   fibPop.style.top = Math.max(4, Math.min(r.top, innerHeight - h - 4)) + 'px';
+}
+// 피보 영역: 차트를 끌어 고른 구간의 최고가·최저가로 피보를 자동으로 (상승 = 저점 0 → 고점 1, 하락 = 고점 0 → 저점 1)
+let fibADir = 'up'; try { fibADir = localStorage.getItem('okxfad') === 'down' ? 'down' : 'up'; } catch {}
+const fibAP = document.createElement('div'); fibAP.className = 'tpop'; fibAP.hidden = true; document.body.appendChild(fibAP);
+function fibAPop(on) {
+  if (!on) { fibAP.hidden = true; return; }
+  const it = (k, t) => `<button type="button" data-fad="${k}"${fibADir === k ? ' class="on"' : ''}>${fibADir === k ? '✓ ' : ''}${t}</button>`;
+  fibAP.innerHTML = `<div class="fph">피보나치 영역 (끌어서 구간 고르기)</div>` + it('up', '상승 · 저점 0 → 고점 1') + it('down', '하락 · 고점 0 → 저점 1')
+    + `<div class="fph" style="font-weight:400">크기는 피보나치 도구에서 고른 것 (${fsOptName(lastFs(), lastFn())})</div>`;
+  const r = document.querySelector('.tools [data-tool=fibA]').getBoundingClientRect(); fibAP.hidden = false;
+  fibAP.style.left = Math.min(r.right + 6, innerWidth - fibAP.offsetWidth - 4) + 'px';
+  fibAP.style.top = Math.max(4, Math.min(r.top, innerHeight - fibAP.offsetHeight - 4)) + 'px';
+}
+fibAP.addEventListener('pointerdown', e => e.stopPropagation());
+fibAP.addEventListener('click', e => { const b = e.target.closest('[data-fad]'); if (!b) return; fibADir = b.dataset.fad; try { localStorage.setItem('okxfad', fibADir); } catch {} fibAPop(false); setTool('fibA'); });
+function fibAFinish(bx) {                         // 끈 구간 안 봉들의 최고가·최저가 → 피보
+  const n = candles.length; let i0 = Math.round(tToIdx(Math.min(bx.a.t, bx.b.t))), i1 = Math.round(tToIdx(Math.max(bx.a.t, bx.b.t)));
+  i0 = Math.max(0, i0); i1 = Math.min(n - 1, i1);
+  if (i1 - i0 < 1) { toast('봉이 있는 구간을 좌우로 끌어 주세요', false); return; }
+  let hi = i0, lo = i0;
+  for (let i = i0; i <= i1; i++) { if (candles[i].h > candles[hi].h) hi = i; if (candles[i].l < candles[lo].l) lo = i; }
+  const H = { t:candles[hi].t, p:candles[hi].h }, L = { t:candles[lo].t, p:candles[lo].l };
+  const d = { type:'fib', a:fibADir === 'up' ? H : L, b:fibADir === 'up' ? L : H, color:drawColor, fib:fibTemplate(), fs:lastFs() };   // 0 = b, 1 = a
+  if (lastFn() > 0) d.fn = lastFn();
+  drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 }
 fibPop.addEventListener('pointerdown', e => e.stopPropagation());
 fibPop.addEventListener('click', e => {
@@ -1667,6 +1705,7 @@ ov.addEventListener('pointerdown', e => {
   }
   const pt = V.pt(x, y);
   if (tool === 'posL' || tool === 'posS') { e.preventDefault(); posPlace(pt); return; }
+  if (tool === 'fibA') { e.preventDefault(); fibAPop(false); try { ov.setPointerCapture(e.pointerId); } catch {} pending = { type:'fibbox', a:pt, b:{ ...pt } }; guide = { x, y }; changed(); return; }
   if (tool === 'path') {                                        // 패스: 누를 때마다 점 추가, 완료 버튼·더블클릭·Enter로 끝
     e.preventDefault();
     if (!pending || pending.type !== 'path') pending = { type:'path', pts:[], color:drawColor };
@@ -1728,6 +1767,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', e => {
   if (pickMode && pickTouch) { pickTouch = false; const V = view(); if (V && guide) endPick(V.pt(guide.x, guide.y).p); return; }
+  if (pending && pending.type === 'fibbox') { const bx = pending; pending = null; guide = null; fibAFinish(bx); changed(); return; }
   if (pending && pending.type === 'pen') {                       // 펜 한 획 끝 (펜 도구는 그대로 유지)
     const d = pending; pending = null; delete d.lx; delete d.ly;
     if (d.pts.length > 1) { drawings.push(d); saveDrawings(); }
@@ -1878,7 +1918,8 @@ function indForm(d, g) {
     <h3>선 보이기</h3><div class="dcShow">${togglesList().filter(t => DC_KEYS.includes(t[0])).map(([k, label, col]) =>
       `<label class="ck"><input type="checkbox" data-sk="${k}" ${S.show[k] ? 'checked' : ''}><span class="sw" style="background:${col}"></span>${label}</label>`).join('')}</div>
     <div class="frow"><label>배경색 기준 채널 <select id="iBg">${[0, 1, 2].map(k => `<option value="${k}" ${k === d.bg ? 'selected' : ''}>${k + 1}번 (${d.p[k]})</option>`).join('')}</select></label></div>
-    <p class="hint">기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다.</p>`;
+    <p class="hint">기간이 길면 '봉 개수'를 늘려야 앞부분까지 그려집니다. 중심선 = (N봉 최고 + 최저) ÷ 2.</p>
+    ${user ? '<div class="frow"><button type="button" class="add" id="iDcAl">🔔 DC 알람 걸기 (신고가·신저가·중심선)</button></div>' : ''}`;
 }
 // 지표마다 따로 여는 설정 창 (돈치안 / SMA / 볼린저)
 function openInd(g = 'dc') {
@@ -1910,6 +1951,7 @@ function openInd(g = 'dc') {
   const form = () => indForm(S.ind, g) + `<div class="frow"><label>글자 크기 ${FZ_SEL('iFz', (S.ind.fz || {})[g])}</label><span class="hint">지표 목록의 이 줄 글자</span></div>`;
   dlgOpen(IND_NAME[g], form(), {
     live: read,
+    click: e => { if (e.target.id === 'iDcAl') { read(); save(); buildToggles(); before.done = 1; openTg(); setTimeout(() => { const h = [...$('dlgBody').querySelectorAll('h3')].find(x => x.textContent.startsWith('DC 알람')); if (h) h.scrollIntoView({ block:'start' }); }, 50); } },
     ok: () => { read(); save(); buildToggles(); before.done = 1; },
     cancel: () => { if (!before.done) { S.ind = before; S.show = beforeShow; buildLegend(); render(); } },
     reset: () => {                                   // 이 지표만 기본값으로
@@ -2561,12 +2603,12 @@ function tgForm() {
     <div class="frow"><label>채팅 ID <input type="text" id="tChat" spellcheck="false" value="${escH(t.chat || '')}"></label>
       <button type="button" class="add" id="tFind">채팅 ID 찾기</button><button type="button" class="add" id="tTest">테스트 보내기</button></div>
     <p class="hint" id="tMsg">토큰은 이 브라우저에만 저장되고 GitHub에는 올라가지 않아요.</p>`;
-  const dcSec = !user ? '' : `<h3>DC 갱신 알람 · 신고가·신저가</h3>
+  const dcSec = !user ? '' : `<h3>DC 알람 · 신고가·신저가 · 중심선</h3>
     <p class="hint">DC 채널 상단이 새로 높아지면(이전 N봉 최고가를 넘으면) 또는 하단이 새로 낮아지면 텔레그램으로 알려 줘요. 지금 보는 종목에, 고른 시간봉(기본 15분)으로 만들어집니다. 만든 알람의 시간봉은 아래 목록에서 바꿀 수 있어요.</p>
     <div class="frow wrap">
       <label>시간봉 <select id="dcTf">${TFS.map(([k, , , l]) => `<option value="${k}" ${k === '15m' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>채널 <select id="dcP">${I().p.map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
-      <label>종류 <select id="dcSide"><option value="hh">상단 갱신 (신고가)</option><option value="ll">하단 갱신 (신저가)</option><option value="both">둘 다</option></select></label>
+      <label>종류 <select id="dcSide"><option value="hh">상단 갱신 (신고가)</option><option value="ll">하단 갱신 (신저가)</option><option value="both">둘 다</option><option value="mid:up">중심선 위로 돌파</option><option value="mid:down">중심선 아래로 이탈</option><option value="mid:any">중심선 돌파·이탈 둘 다</option></select></label>
       <label>기준 <select id="dcBasis"><option value="price">실시간 (뚫는 순간)</option><option value="close">봉 마감</option></select></label>
       <label>반복 <select id="dcRep"><option value="every">항상 (봉마다 한 번)</option><option value="twice">두 번</option><option value="once">한 번</option></select></label>
       <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
@@ -2594,10 +2636,10 @@ function openTg() {
       : data.length ? `<ul class="log">${data.map(a => `<li>${escH(new Date(a.at).toLocaleString('ko-KR', { hour12:false }))} · ${escH(a.msg)} · ${escH(a.result)}</li>`).join('')}</ul>`
       : '<p class="hint">아직 서버가 보낸 알람이 없어요.</p>';
   };
-  const dcText = r => `${r.inst} · DC ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${{ every:'항상', twice:'두 번' }[r.repeat] || '한 번'}`;
+  const dcText = r => `${r.inst} · DC ${r.dc_p} ${(r.dc_side === 'mid' ? '중심선 ' + ({ up:'위로 돌파', down:'아래로 이탈' }[r.dir] || '돌파·이탈') : { hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || '')} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${{ every:'항상', twice:'두 번' }[r.repeat] || '한 번'}`;
   const loadDc = async () => {
     if (!user || !$('dcList')) return;
-    let { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled, shared').eq('user_id', user.id).eq('kind', 'dc');
+    let { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, dir, basis, repeat, enabled, shared').eq('user_id', user.id).eq('kind', 'dc');
     if (error && /shared/i.test(errText(error))) ({ data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled').eq('user_id', user.id).eq('kind', 'dc'));
     if (!$('dcList')) return;
     $('dcList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))} (Supabase에 update-2.sql을 실행했는지 확인)</p>`
@@ -2630,15 +2672,15 @@ function openTg() {
       if (id === 'maOpen') { openMa(); return; }
       if (e.target.dataset.madel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.madel); loadMa(); return; }
       if (id === 'dcAdd') {
-        const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:$('dcTf').value, dc_p:+$('dcP').value, dc_side:$('dcSide').value,
-          basis:$('dcBasis').value, repeat:$('dcRep').value, dir:'any', memo:'', enabled:true, label:'DC ' + $('dcP').value };
+        const row = { user_id:user.id, id:'dc' + newId(), inst:S.inst, kind:'dc', tf:$('dcTf').value, dc_p:+$('dcP').value, dc_side:$('dcSide').value.split(':')[0],
+          basis:$('dcBasis').value, repeat:$('dcRep').value, dir:$('dcSide').value.split(':')[1] || 'any', memo:'', enabled:true, label:'DC ' + $('dcP').value + ($('dcSide').value.startsWith('mid') ? ' 중심선' : '') };
         if ($('dcShare').checked) row.shared = true;
         let { error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' });
         if (error && row.shared && /shared/i.test(errText(error))) {
           delete row.shared; ({ error } = await sbc.from('alert_lines').upsert(row, { onConflict:'user_id,id' }));
           toast('알람 공유를 쓰려면 Supabase에서 update-3.sql을 실행해 주세요', false);
         }
-        if (error) toast('DC 알람 저장 실패: ' + errText(error), false);
+        if (error) toast(/dc_side_check|check constraint/i.test(errText(error)) ? '중심선 알람을 쓰려면 Supabase에서 update-6.sql을 실행해 주세요' : 'DC 알람 저장 실패: ' + errText(error), false);
         loadDc(); return;
       }
       if (e.target.dataset.dcdel) { await sbc.from('alert_lines').delete().eq('user_id', user.id).eq('id', e.target.dataset.dcdel); loadDc(); return; }

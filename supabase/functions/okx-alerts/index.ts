@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-16 v7.5 (알람 반복 한 번·두 번·매번 · update-5.sql 필요, 단계 알림 조건 상승·하락·자동, 이평 크로스 알람 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-17 v7.6 (DC 중심선 돌파 알람 · update-6.sql 필요, 알람 반복 한 번·두 번·매번 · update-5.sql 필요, 단계 알림 조건 상승·하락·자동, 이평 크로스 알람 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -139,6 +139,29 @@ async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[
     if (!arr || p < 1) continue;
     const i0 = r.basis === "close" ? arr.findIndex((a) => a[8] === "1") : 0;
     if (i0 < 0) continue;
+    if (r.dc_side === "mid") {                       // 중심선 돌파: (N봉 최고 + 최저) / 2 를 종가가 넘을 때 (dir up = 위로, down = 아래로, any = 둘 다)
+      const win = arr.slice(i0, i0 + p); if (win.length < p) continue;
+      const m = (Math.max(...win.map((a) => +a[2])) + Math.min(...win.map((a) => +a[3]))) / 2, c = +arr[i0][4], t = +arr[i0][0];
+      const side = c > m ? 1 : c < m ? -1 : 0, upd: Record<string, unknown> = {};
+      if (side && r.last_side == null) upd.last_side = side;
+      else if (side && r.last_side && side !== r.last_side) {
+        upd.last_side = side;
+        const up = side > 0;
+        if ((r.dir !== "down" || !up) && (r.dir !== "up" || up) && r.last_bar !== t) {
+          const title = `${r.inst} ${r.tf} DC ${p} 중심선 ${up ? "상향 돌파" : "하향 이탈"}`;
+          const text = `${r.inst} ${r.tf} DC ${p} 중심선${r.basis === "close" ? " (봉 마감 기준)" : ""}\n${up ? "위로 돌파 🟢⬆" : "아래로 이탈 🔴⬇"}\n`
+            + (r.memo ? `💬 ${r.memo}\n` : "") + `종가 ${fmt(c)} / 중심선 ${fmt(m)}\n시각 ${kst()}`;
+          const res = await tgSend(chatOf.get(r.user_id), text);
+          await fanout(sctx, r, text);
+          await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title, result: res });
+          upd.last_bar = t; upd.last_fired = new Date().toISOString();
+          offAfter(r, upd);
+          fired++;
+        }
+      }
+      if (Object.keys(upd).length) await sb.from("alert_lines").update(upd).eq("user_id", r.user_id).eq("id", r.id);
+      continue;
+    }
     const prevs = arr.slice(i0 + 1, i0 + 1 + p);
     if (prevs.length < p) continue;
     const cur = arr[i0], t = +cur[0];
