@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-15 v7.4 (단계 알림 조건 상승·하락·자동, 이평 크로스 알람 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-16 v7.5 (알람 반복 한 번·두 번·매번 · update-5.sql 필요, 단계 알림 조건 상승·하락·자동, 이평 크로스 알람 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -24,7 +24,7 @@ const json = (b: unknown, status = 200) =>
 type Row = {
   user_id: string; id: string; inst: string; kind: string; a_t: number | null; a_p: number | null;
   b_t: number | null; b_p: number | null; p: number | null; ext_r: boolean; dir: string; basis: string;
-  tf: string | null; repeat: string; memo: string; enabled: boolean;
+  tf: string | null; repeat: string; memo: string; enabled: boolean; fires?: number | null;
   last_side: number | null; last_bar: number | null; last_fired: string | null; updated_at: string | null;
   label: string | null; dc_p: number | null; dc_side: string | null; shared?: boolean | null;
 };
@@ -102,6 +102,15 @@ function lineAt(r: Row, t: number): number | null {
   return r.a_p + (r.b_p - r.a_p) * (t - r.a_t) / (r.b_t - r.a_t);
 }
 
+// 울린 뒤 끄기: 한 번 = 바로, 두 번 = 두 번째에, 매번 = 안 끔 (fires 칸은 update-5.sql 이후에만 있음)
+function offAfter(r: Row, upd: Record<string, unknown>) {
+  const n = (r.fires ?? 0) + 1;
+  if ("fires" in r) upd.fires = n;
+  if (r.repeat === "every") return;
+  if (r.repeat === "twice" && n < 2 && "fires" in r) return;
+  upd.enabled = false;
+}
+
 // 최근 봉 need개 (새 봉부터). candles는 한 번에 300개까지라 나눠서 받음
 async function candlesN(inst: string, tf: string, need: number): Promise<string[][]> {
   const out: string[][] = []; let after = "", hist = false;
@@ -150,7 +159,7 @@ async function checkDc(rows: Row[], chatOf: Map<string, number>, errors: string[
       await fanout(sctx, r, text);
       await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title, result: res });
       upd.last_bar = t; upd.last_fired = new Date().toISOString();
-      if (r.repeat !== "every") upd.enabled = false;
+      offAfter(r, upd);
       fired++;
     }
     if (Object.keys(upd).length) await sb.from("alert_lines").update(upd).eq("user_id", r.user_id).eq("id", r.id);
@@ -189,7 +198,7 @@ async function checkMa(rows: Row[], chatOf: Map<string, number>, errors: string[
       await fanout(sctx, r, text);
       await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title, result: res });
       upd.last_bar = t; upd.last_fired = new Date().toISOString();
-      if (r.repeat !== "every") upd.enabled = false;
+      offAfter(r, upd);
       fired++;
     } else if (r.last_bar !== t) upd.last_bar = t;
     if (Object.keys(upd).length) await sb.from("alert_lines").update(upd).eq("user_id", r.user_id).eq("id", r.id);
@@ -296,7 +305,7 @@ async function check() {
         await fanout(sctx, r, text);
         await sb.from("alert_log").insert({ user_id: r.user_id, inst: r.inst, msg: title + " · " + fmt(q.c), result: res });
         upd.last_fired = new Date().toISOString();
-        if (r.repeat !== "every") upd.enabled = false;
+        offAfter(r, upd);
         fired++;
         const caf = /^(.*)~c(?:x|r[touda]e[^~]*)$/.exec(r.id);        // 피보 단계 알림: "종료" 단계가 울리면 남은 단계 알림을 끔
         if (caf) await sb.from("alert_lines").update({ enabled: false }).eq("user_id", r.user_id).like("id", caf[1] + "~c%");

@@ -1410,6 +1410,7 @@ function ruleFired(d) {                          // 울린 단계 (서버가 끄
 function rulesReset(d) {                         // 울린 단계 기록 지우기 → 다시 켜짐 (서버 알림도 다시 켜짐)
   const A = d.alert; if (!A) return;
   for (const k of Object.keys({ ...(A.rdone || {}), ...ruleFired(d) })) firedOnce.delete(d.id + '~c' + k);
+  for (const k of [...aCount.keys()]) if (k.startsWith(d.id + '~c')) aCount.delete(k);
   delete A.rdone; delete A.rend; saveDrawings(); changed();
 }
 function setRules(d, rs, show) {                 // 단계 알림 저장: 표가 바뀌면 울린 기록을 지우고 처음부터 다시
@@ -1426,7 +1427,7 @@ function ruleTargets(d) {
     const ms = T.filter(y => ruleKey(y) === k).map(y => y.m).filter(Boolean).join(' / ');    // 같은 레벨·조건 줄은 메시지를 합침
     const nx = x.w === 't' ? T.filter(y => y.w === 't' && y.v > x.v).sort((a, b) => a.v - b.v)[0] : null;
     out.push({ id:d.id + '~c' + k, d, A, kind:'fib', line:{ type:'hline', p:fibPrice(d, x.v) }, label:`피보 ${fibName(d)} ${x.v} ${ruleW(x)}`,
-      memo:(ms || '알림') + (nx ? ` · 다음 ${nx.v} (${fmtP(fibPrice(d, nx.v))})` : ''), dir:{ t:td, o:od, u:'up', d:'down', a:'any' }[x.w] || td, once:true, basis:A.rbasis === 'close' ? 'close' : 'price', tf:A.rbasis === 'close' ? A.rtf || S.tf : null, rk:k, on:true, done:!!A.rend || !!dn[k] });
+      memo:(ms || '알림') + (nx ? ` · 다음 ${nx.v} (${fmtP(fibPrice(d, nx.v))})` : ''), dir:{ t:td, o:od, u:'up', d:'down', a:'any' }[x.w] || td, once:!A.rrep || A.rrep === 'once', repeat:A.rrep || 'once', basis:A.rbasis === 'close' ? 'close' : 'price', tf:A.rbasis === 'close' ? A.rtf || S.tf : null, rk:k, on:true, done:!!A.rend || !!dn[k] });
   }
   return out;
 }
@@ -1942,6 +1943,7 @@ function fibForm(F, RR, dn) {                      // RR: 레벨마다 단계 �
     <p class="hint" style="margin:4px 0 8px">알림: 기본은 자동 (어느 쪽으로든 닿으면) · 없음 = 이 레벨은 알리지 않음 · 메시지가 없으면 차트에는 레벨선 위 종 아이콘만 · 돌파 = 목표 방향으로 지날 때 · 복귀 = 반대로 · 상승/하락 = 위로/아래로 · 각각 한 번, 텔레그램으로 메시지를 보내요. 종료: 울리면 나머지 단계도 멈춤.</p>
     ${dn && Object.keys(dn).length ? `<div class="frow"><button type="button" class="add" id="fRreset" title="울려서 꺼진 알림을 다시 켜고 처음부터 감시">↺ 울린 알림 다시 켜기 (${Object.keys(dn).length}개)</button></div>` : ''}
     <div class="frow wrap">${ck('fRshow', RR.show, '알림 메시지를 차트에 표시 (울린 단계는 흐리게)')}
+      <label>반복 <select id="fRr"><option value="once">한 번 (울리면 꺼짐)</option><option value="twice"${RR.rep === 'twice' ? ' selected' : ''}>두 번</option><option value="every"${RR.rep === 'every' ? ' selected' : ''}>항상 (계속 켜 둠)</option></select></label>
       <label>기준 <select id="fRb"><option value="price">실시간 (닿는 순간)</option><option value="close"${RR.basis === 'close' ? ' selected' : ''}>${escH(RR.basis === 'close' ? RR.tf : S.tf)} 봉 마감</option></select></label>
       ${user ? ck('fRsh', RR.share, '👥 알림 공유 (다른 사람 텔레그램에도)') : ''}</div>
     <p class="hint">텔레그램: ${tgStatusText()}</p>` : ''}
@@ -1961,7 +1963,7 @@ function openFib(i) {
     RR = F.levels.map(l => { const k = rs.findIndex((x, j) => !used.has(j) && Math.abs(x.v - l.v) < 1e-9); if (k < 0) return fresh && l.on ? { w:'a', m:'', e:0 } : {}; used.add(k); return { ...rs[k] }; });
     RR.extra = rs.filter((x, j) => !used.has(j));
     RR.show = !(d.alert && d.alert.rshow === 0);
-    RR.basis = d.alert && d.alert.rbasis === 'close' ? 'close' : 'price'; RR.tf = (d.alert && d.alert.rtf) || S.tf; RR.share = !!(d.alert && d.alert.share);
+    RR.basis = d.alert && d.alert.rbasis === 'close' ? 'close' : 'price'; RR.tf = (d.alert && d.alert.rtf) || S.tf; RR.share = !!(d.alert && d.alert.share); RR.rep = (d.alert && d.alert.rrep) || 'once';
   }
   const read = () => {
     const trs = [...$('dlgBody').querySelectorAll('tr[data-r]')];
@@ -1969,11 +1971,11 @@ function openFib(i) {
       const [on, v, c] = tr.querySelectorAll('input');
       return { on:on.checked, v:num(v.value, 0), c:c.value };
     });
-    if (RR) { const sh = RR.show, bs = RR.basis, tf0 = RR.tf, sr = RR.share;
+    if (RR) { const sh = RR.show, bs = RR.basis, tf0 = RR.tf, sr = RR.share, rp = RR.rep;
       const ex = [...$('dlgBody').querySelectorAll('tr[data-x]')].map(tr => ({ v:tr.querySelector('[data-xv]').value, w:tr.querySelector('[data-rw]').value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 }));
       RR = trs.map(tr => { const w = tr.querySelector('[data-rw]'); if (w && !w.value && tr.querySelector('[data-rm]').value.trim()) w.value = 'a';   // 메시지를 쓰면 조건은 자동으로
       return w && w.value ? { w:w.value, m:tr.querySelector('[data-rm]').value, e:tr.querySelector('[data-re]').checked ? 1 : 0 } : {}; }); RR.show = $('fRshow') ? $('fRshow').checked : sh;
-      RR.extra = ex; RR.basis = $('fRb') ? $('fRb').value : bs; RR.tf = RR.basis === 'close' && bs !== 'close' ? S.tf : tf0; RR.share = $('fRsh') ? $('fRsh').checked : sr; }
+      RR.extra = ex; RR.basis = $('fRb') ? $('fRb').value : bs; RR.tf = RR.basis === 'close' && bs !== 'close' ? S.tf : tf0; RR.share = $('fRsh') ? $('fRsh').checked : sr; RR.rep = $('fRr') ? $('fRr').value : rp; }
     for (const [id, k] of [['fPrice','price'],['fLabel','label'],['fFill','fill'],['fExtL','extL'],['fExtR','extR'],['fRev','rev']]) F[k] = $(id).checked;
     if ($('fLpos').value === 'R') F.lpos = 'R'; else delete F.lpos;
     if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
@@ -2033,7 +2035,7 @@ function openFib(i) {
     },
     ok: () => { read(); done = true; if (d) { setRules(d, rulesOut(), RR.show);
       if (!d.alert) { d.id = d.id || newId(); d.alert = { ...ALERT_DEF, on:false, levels:[] }; }
-      if (d.alert) { d.alert.rset = 1; if (RR.basis === 'close') { d.alert.rbasis = 'close'; d.alert.rtf = RR.tf; } else { delete d.alert.rbasis; delete d.alert.rtf; } if (user) d.alert.share = !!RR.share; }
+      if (d.alert) { d.alert.rset = 1; if (RR.rep !== (d.alert.rrep || 'once')) { if (RR.rep === 'once') delete d.alert.rrep; else d.alert.rrep = RR.rep; rulesReset(d); } if (RR.basis === 'close') { d.alert.rbasis = 'close'; d.alert.rtf = RR.tf; } else { delete d.alert.rbasis; delete d.alert.rtf; } if (user) d.alert.share = !!RR.share; }
       saveDrawings(); save(); changed(); } else setFibDef(F); },
     cancel: () => { if (!done && d) { d.fib = before; Object.assign(d, fsBefore); { const o = JSON.parse(fsShowBefore); S.show.fsc = o.fsc; S.show.fsu = o.fsu; if (o.fsc === undefined) delete S.show.fsc; if (o.fsu === undefined) delete S.show.fsu; applyFsCol(); buildLegend(); } for (const k of ['fn', 'fd', 'uc', 'nm']) if (d[k] == null) delete d[k]; changed(); } },
     reset: () => { F = structuredClone(FIB_BASE); redraw(); },
@@ -2074,13 +2076,14 @@ let syncMsg = '';
 function syncAlerts() {
   if (!user || !sbc) return;
   const inst = S.inst, uid0 = user.id, T = v => v == null ? null : Math.round(v);
-  const rows = alertTargets().map(({ id, d, A, kind, line, label, dir, once, done, memo, basis, tf, on }) => ({
+  const REPS = ['once', 'twice', 'every'];
+  const rows = alertTargets().map(({ id, d, A, kind, line, label, dir, once, done, memo, basis, tf, on, repeat:rpt }) => ({
     user_id:uid0, id, inst, kind, label:String(label || '').slice(0, 40),
     a_t:kind === 'trend' ? T(d.a.t) : null, a_p:kind === 'trend' ? d.a.p : null,
     b_t:kind === 'trend' ? T(d.b.t) : null, b_p:kind === 'trend' ? d.b.p : null,
     p:kind === 'trend' ? null : line.p, ext_r:kind === 'trend' && !!d.extR,
     dir:dir || (['up', 'down'].includes(A.dir) ? A.dir : 'any'), basis:(basis || A.basis) === 'close' ? 'close' : 'price',
-    tf:tf || A.tf || null, repeat:!once && A.repeat === 'every' ? 'every' : 'once',
+    tf:tf || A.tf || null, repeat:REPS.includes(rpt || (once ? 'once' : A.repeat)) ? rpt || (once ? 'once' : A.repeat) : 'once',
     memo:String(memo != null ? memo : A.memo || '').slice(0, 80), enabled:!!(on != null ? on : A.on) && !done, shared:!!d.shared || !!A.share }));
   clearTimeout(syncTimers.get(inst));
   syncTimers.set(inst, setTimeout(async () => {
@@ -2096,6 +2099,10 @@ function syncAlerts() {
         if (error && /shared/i.test(errText(error))) {                     // update-3.sql 전: 공유 표시 없이 저장
           ({ error } = await sbc.from('alert_lines').upsert(rows.map(({ shared, ...r }) => r), { onConflict:'user_id,id' }));
           if (!error && rows.some(r => r.shared)) toast('알람 공유를 쓰려면 Supabase에서 update-3.sql을 실행해 주세요', false);
+        }
+        if (error && /repeat_check/i.test(errText(error))) {                // update-5.sql 전: '두 번'은 한 번으로
+          ({ error } = await sbc.from('alert_lines').upsert(rows.map(r => r.repeat === 'twice' ? { ...r, repeat:'once' } : r), { onConflict:'user_id,id' }));
+          if (!error) toast('"두 번" 반복을 쓰려면 Supabase에서 update-5.sql을 실행해 주세요 (지금은 한 번으로 저장)', false);
         }
         if (error && /label|kind_check|column/i.test(errText(error))) {   // 서버에 update-2.sql을 아직 안 돌린 경우: 예전 방식으로 저장
           const old = rows.filter(r => r.kind === 'trend' || r.kind === 'hline').map(({ label, shared, ...r }) => r);
@@ -2134,6 +2141,7 @@ async function pullServerState() {
 setInterval(() => { if (user && !document.hidden) pullServerState(); }, 60000);
  
 const aState = new Map();          // 선마다 직전에 가격이 선의 위(1)/아래(-1) 어느 쪽이었는지
+const aCount = new Map();         // 이 페이지에서 울린 횟수 (두 번 알람)
 const aLast = new Map();           // '매번' 알람의 마지막 발송 시각 (1분 간격)
 let alertLog = []; try { alertLog = JSON.parse(localStorage.getItem('okxalertlog') || '[]'); } catch {}
  
@@ -2173,15 +2181,18 @@ function checkAlerts(k) {
     const up = s > prev;
     const dir = x.dir || A.dir;
     if ((dir === 'up' && !up) || (dir === 'down' && up)) continue;
-    if (x.rk) {                                              // 단계 알림: 한 번만 (로그인 상태면 서버가 텔레그램 보내고 끔)
+    const rep = x.rk ? x.repeat || 'once' : A.repeat || 'once';    // 반복: once 한 번 / twice 두 번 / every 매번
+    if (rep !== 'once' && Date.now() - (aLast.get(x.id) || 0) < 60000) continue;
+    aLast.set(x.id, Date.now());
+    const n = (aCount.get(x.id) || 0) + 1; aCount.set(x.id, n);
+    const last = rep === 'once' || (rep === 'twice' && n >= 2);  // 이번에 울리고 꺼지는지
+    if (x.rk) {                                              // 단계 알림 (로그인 상태면 서버가 텔레그램 보내고 끔)
       fireAlert(x, up, k.c, l, k);
-      if (user) { firedOnce.add(x.id); setTimeout(pullServerState, 90000); } else { ruleDone(x.d, x.rk); writeLocal(); }
+      if (last) { if (user) { firedOnce.add(x.id); setTimeout(pullServerState, 90000); } else { ruleDone(x.d, x.rk); writeLocal(); } }
       changed(); continue;
     }
-    if (A.repeat === 'every' && Date.now() - (aLast.get(x.id) || 0) < 60000) continue;
-    aLast.set(x.id, Date.now());
     fireAlert(x, up, k.c, l, k);
-    if (A.repeat !== 'every') {
+    if (last) {
       if (user) { firedOnce.add(x.id); setTimeout(pullServerState, 90000); }   // 끄는 건 서버가 (텔레그램 발송 뒤)
       else if (x.kind === 'fib') {                                  // 울린 레벨만 빼고, 다 울리면 끔
         A.levels = (A.levels || []).filter(v => x.d.id + '~' + v !== x.id); if (!A.levels.length) A.on = false; writeLocal(); changed();
@@ -2283,7 +2294,7 @@ function alertForm(d, A) {
   return `${tpRows}<div class="frow"><label class="ck"><input type="checkbox" id="aOn" ${A.on ? 'checked' : ''}> ${d.type === 'fib' ? '레벨 알람 켜기' : '알람 켜기'}</label></div>${fibRows}
     <div class="frow"><label>조건 ${sel('aDir', [['any','어느 쪽이든 선을 벗어나면'],['up','위로 뚫고 올라가면'],['down','아래로 뚫고 내려가면']], A.dir)}</label></div>
     <div class="frow"><label>기준 ${sel('aBasis', [['price','실시간 가격 (바로 알림)'],['close', S.tf + ' 봉 마감 가격 (가짜 돌파 줄이기)']], A.basis === 'close' ? 'close' : 'price')}</label></div>
-    <div class="frow"><label>반복 ${sel('aRep', [['once','한 번만 (울리면 꺼짐)'],['every','매번 (1분 간격)']], A.repeat)}</label></div>
+    <div class="frow"><label>반복 ${sel('aRep', [['once','한 번 (울리면 꺼짐)'],['twice','두 번 (두 번 울리면 꺼짐)'],['every','항상 (계속 켜 둠 · 1분 간격)']], A.repeat)}</label></div>
     ${d.type === 'trend' ? `<div class="frow"><label class="ck"><input type="checkbox" id="aExt" ${d.extR || !d.alert ? 'checked' : ''}> 추세선을 오른쪽으로 연장 (끝점 이후에도 감시)</label></div>` : ''}
     <div class="frow"><label>메모 <input type="text" id="aMemo" maxlength="80" value="${escH(A.memo || '')}" placeholder="예: 48채널 하단 지지선"></label></div>
     ${user ? `<div class="frow"><label class="ck"><input type="checkbox" id="aShare" ${A.share || d.shared ? 'checked' : ''} ${d.shared ? 'disabled' : ''}> 👥 이 알람 공유 (울리면 다른 사람 텔레그램에도 보내기)</label></div>
@@ -2330,7 +2341,7 @@ function openAlert(i) {
         for (const k of ['rules', 'rOn', 'rshow', 'rdone', 'rend']) if (A[k] != null) d.alert[k] = A[k];   // 단계 알림은 피보 설정에서 (그대로 둠)
       }
       if (d.type === 'trend') d.extR = $('aExt').checked;
-      firedOnce.delete(d.id);
+      firedOnce.delete(d.id); aCount.delete(d.id);
       saveDrawings(); changed();
     },
   });
@@ -2557,7 +2568,7 @@ function tgForm() {
       <label>채널 <select id="dcP">${I().p.map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
       <label>종류 <select id="dcSide"><option value="hh">상단 갱신 (신고가)</option><option value="ll">하단 갱신 (신저가)</option><option value="both">둘 다</option></select></label>
       <label>기준 <select id="dcBasis"><option value="price">실시간 (뚫는 순간)</option><option value="close">봉 마감</option></select></label>
-      <label>반복 <select id="dcRep"><option value="every">매번 (봉마다 한 번)</option><option value="once">한 번만</option></select></label>
+      <label>반복 <select id="dcRep"><option value="every">항상 (봉마다 한 번)</option><option value="twice">두 번</option><option value="once">한 번</option></select></label>
       <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
       <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} 에 추가</button></div>
     <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
@@ -2583,7 +2594,7 @@ function openTg() {
       : data.length ? `<ul class="log">${data.map(a => `<li>${escH(new Date(a.at).toLocaleString('ko-KR', { hour12:false }))} · ${escH(a.msg)} · ${escH(a.result)}</li>`).join('')}</ul>`
       : '<p class="hint">아직 서버가 보낸 알람이 없어요.</p>';
   };
-  const dcText = r => `${r.inst} · DC ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${r.repeat === 'every' ? '매번' : '한 번'}`;
+  const dcText = r => `${r.inst} · DC ${r.dc_p} ${{ hh:'상단 갱신', ll:'하단 갱신', both:'상단·하단 갱신' }[r.dc_side] || ''} · ${r.basis === 'close' ? '봉 마감' : '실시간'} · ${{ every:'항상', twice:'두 번' }[r.repeat] || '한 번'}`;
   const loadDc = async () => {
     if (!user || !$('dcList')) return;
     let { data, error } = await sbc.from('alert_lines').select('id, inst, tf, dc_p, dc_side, basis, repeat, enabled, shared').eq('user_id', user.id).eq('kind', 'dc');
@@ -2706,7 +2717,7 @@ async function loadMa() {
     const { data, error } = await sbc.from('alert_lines').select('*').eq('user_id', user.id).eq('kind', 'ma');
     if (!$('maList')) return;
     $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
-      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${r.repeat === 'every' ? '매번' : '한 번'}${r.shared ? ' · 👥 공유' : ''}</td>
+      : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${{ every:'항상', twice:'두 번' }[r.repeat] || '한 번'}${r.shared ? ' · 👥 공유' : ''}</td>
           <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>
           <td><label class="ck"><input type="checkbox" data-dcon="${escH(r.id)}" data-was="${r.enabled}" ${r.enabled ? 'checked' : ''}> 켜짐</label></td>
           <td><button type="button" class="del" data-madel="${escH(r.id)}" title="지우기">✕</button></td></tr>`).join('')}</table>`
@@ -2720,7 +2731,7 @@ function openMa() {
       <label>짧은 이평 <input type="number" id="maF" min="1" max="1000" step="1" value="200" style="width:6em"></label>
       <label>긴 이평 <input type="number" id="maS" min="2" max="2000" step="1" value="800" style="width:6em"></label>
       <label>종류 <select id="maDir"><option value="any">골든·데드 둘 다</option><option value="up">골든크로스 (짧은 선이 위로)</option><option value="down">데드크로스 (짧은 선이 아래로)</option></select></label>
-      <label>반복 <select id="maRep"><option value="every">매번</option><option value="once">한 번만</option></select></label>
+      <label>반복 <select id="maRep"><option value="every">항상</option><option value="twice">두 번</option><option value="once">한 번</option></select></label>
       <label>메시지 <input type="text" id="maMemo" maxlength="80" placeholder="예: 단기 추세 전환 · 롱 준비" style="width:16em"></label>
       <label class="ck"><input type="checkbox" id="maShare"> 👥 공유</label>
       <button type="button" class="add" id="maAdd">+ ${escH(S.inst)} 에 추가</button></div>
