@@ -1201,7 +1201,7 @@ function shapeSVG(d, i, V, preview) {
       const ya = V.Y(price(lv[k].v)), yb = V.Y(price(lv[k + 1].v));
       out += `<rect x="${L}" y="${Math.min(ya, yb)}" width="${Rr - L}" height="${Math.abs(yb - ya)}" fill="${esc(fsUni(d) ? fibUC(d) : lv[k + 1].c)}" fill-opacity="${fsUni(d) ? 0.05 : 0.1}"/>`;
     }
-    const rlv = d.alert && d.alert.rOn && d.alert.rshow !== 0 && F.lpos === 'R' && F.extR ? fibRules(d.alert).map(x => x.v) : [];   // 단계 알림 글자와 겹치는 오른쪽 라벨은 생략
+    const rlv = d.alert && d.alert.rOn && d.alert.rshow !== 0 && F.lpos === 'R' && F.extR ? fibRules(d.alert).filter(x => x.m).map(x => x.v) : [];   // 메시지 있는 레벨만 (메시지 글자에 비율이 들어 있음)   // 단계 알림 글자와 겹치는 오른쪽 라벨은 생략
     for (const l of lv) {
       const pv = price(l.v), y = V.Y(pv), c = esc(fsUni(d) ? fibUC(d) : l.c);
       out += `<line x1="${L}" y1="${y}" x2="${Rr}" y2="${y}" stroke="${c}" stroke-width="1"/>`;
