@@ -129,7 +129,7 @@ function buildTfBar() {
   $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
     + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>'
     + `<label class="itf" title="지표(DC·BB·SMA)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 시간봉</span><select id="itf"><option value="">차트 시간봉</option>${
-      TFS.filter(x => x[2] > tfInfo()[2]).map(([k, , , l]) => `<option value="${k}" ${k === S.itf ? 'selected' : ''}>${l} 고정</option>`).join('')}</select></label>`;
+      TFS.filter(x => x[2] !== tfInfo()[2] || x[0] === S.itf).map(([k, , , l]) => `<option value="${k}" ${k === S.itf ? 'selected' : ''}>${l} 고정</option>`).join('')}</select></label>`;
   $('tfs').classList.toggle('itfOn', !!itfInfo());
 }
 buildTfBar();
@@ -262,19 +262,19 @@ async function loadHistory(inst, bar, want, myGen) {
  
 // ---------- 지표 기준 시간봉 고정 (예: 5분 차트에 4시간 DC·BB·SMA) ----------
 let htf = [], htfKey = '';
-function itfInfo() { const x = S && S.itf ? TFS.find(y => y[0] === S.itf) : null; return x && typeof candles !== 'undefined' && x[2] > tfInfo()[2] ? x : null; }
+function itfInfo() { const x = S && S.itf ? TFS.find(y => y[0] === S.itf) : null; return x && typeof candles !== 'undefined' && x[2] !== tfInfo()[2] ? x : null; }   // 차트보다 크거나 작은 시간봉 모두
 async function loadHTF(my) {
   const x = itfInfo(); if (!x || !candles.length) { htf = []; htfKey = ''; return; }
   const d = I(), span = Math.ceil((candles[candles.length - 1].t - candles[0].t) / x[2]);
   try {
     const data = await loadHistory(S.inst, x[1], Math.min(3000, Math.max(...d.p, d.smaLen, d.sma2Len || 0, d.bbLen) + span + 5), my);
     if (!data || my !== gen || S.itf !== x[0]) return;
-    htf = data; htfKey = S.inst + '|' + x[0]; showMsg(''); render();
+    htf = data; ltfAt = Date.now(); htfKey = S.inst + '|' + x[0]; showMsg(''); render();
   } catch (e) { if (my === gen) showMsg('지표 기준 시간봉을 불러오지 못했습니다: ' + e.message); }
 }
 // 큰 시간봉의 봉마다 고가·저가·종가 + 차트 봉마다 '그 큰 봉에서 지금까지의' 고가·저가 (미래 값을 미리 쓰지 않음)
 function mtfBase() {
-  const x = itfInfo(); if (!x || !htf.length || htfKey !== S.inst + '|' + x[0]) return null;
+  const x = itfInfo(); if (!x || x[2] < tfInfo()[2] || !htf.length || htfKey !== S.inst + '|' + x[0]) return null;
   const n = candles.length, st = htf.map(b => b.t);
   const next = t => { if (x[0] !== '1M') return t + x[2]; const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
   while (next(st[st.length - 1]) <= candles[n - 1].t) st.push(next(st[st.length - 1]));
@@ -292,6 +292,45 @@ function mtfBase() {
     if (st[j] >= c0) { H[j] = mh; L[j] = ml; C[j] = c.c; }       // 차트 봉으로 다 덮이는 큰 봉은 차트 봉으로 다시 계산 (실시간 반영)
   }
   return { bi, ph, pl, H, L, C };
+}
+// 차트보다 작은 시간봉으로 고정 (예: 1일 차트에 4시간 DC): 작은 봉으로 계산하고, 차트 봉마다 그 봉 안의 마지막 작은 봉 값 (트레이딩뷰 request.security 와 같음)
+let ltfAt = 0;
+function ltfBase() {
+  const x = itfInfo(); if (!x || x[2] > tfInfo()[2] || !htf.length || htfKey !== S.inst + '|' + x[0]) return null;
+  const n = candles.length, a = htf.slice(), last = candles[n - 1], k = a.length - 1, now = Date.now();
+  if (a[k].t + x[2] > now && a[k].t >= last.t) a[k] = { ...a[k], c: last.c, h: Math.max(a[k].h, last.c), l: Math.min(a[k].l, last.c) };   // 실시간 가격 반영
+  else if (a[k].t + x[2] <= now && now - ltfAt > 10000) { ltfAt = now; refreshLTF(x); }   // 새 작은 봉이 생겼으면 최근 봉 다시 받기
+  const m = a.length, mi = new Int32Array(n).fill(-1);
+  let j = -1;
+  for (let i = 0; i < n; i++) {
+    const end = i + 1 < n ? candles[i + 1].t : Infinity;
+    while (j + 1 < m && a[j + 1].t < end) j++;
+    if (j >= 0 && a[j].t >= candles[i].t) mi[i] = j;
+  }
+  return { mi, H: a.map(b => b.h), L: a.map(b => b.l), C: a.map(b => b.c) };
+}
+async function refreshLTF(x) {
+  try {
+    const r = await loadHistory(S.inst, x[1], 100, gen);
+    if (!r || !r.length || htfKey !== S.inst + '|' + x[0]) return;
+    const t0 = r[0].t; htf = htf.filter(b => b.t < t0).concat(r); render();
+  } catch (e) { /* 다음 기회에 다시 */ }
+}
+const ltfMap = (B, arr) => { const o = new Array(B.mi.length).fill(null); for (let i = 0; i < o.length; i++) if (B.mi[i] >= 0) o[i] = arr[B.mi[i]]; return o; };
+function ltfDonchian(B, p) {
+  const m = B.H.length, hh = new Array(m).fill(null), ll = new Array(m).fill(null);
+  for (let j = p - 1; j < m; j++) { let h = -Infinity, l = Infinity; for (let k = j - p + 1; k <= j; k++) { if (B.H[k] > h) h = B.H[k]; if (B.L[k] < l) l = B.L[k]; } hh[j] = h; ll[j] = l; }
+  return [ltfMap(B, hh), ltfMap(B, ll)];
+}
+function ltfBand(B, len, mult) {
+  const m = B.C.length, mid = new Array(m).fill(null), up = new Array(m).fill(null), lo = new Array(m).fill(null);
+  let a = 0, b = 0;
+  for (let j = 0; j < m; j++) {
+    const c = B.C[j]; a += c; b += c * c;
+    if (j >= len) { const o = B.C[j - len]; a -= o; b -= o * o; }
+    if (j >= len - 1) { const mm = a / len, sd = Math.sqrt(Math.max(0, b / len - mm * mm)); mid[j] = mm; up[j] = mm + mult * sd; lo[j] = mm - mult * sd; }
+  }
+  return [ltfMap(B, mid), ltfMap(B, up), ltfMap(B, lo)];
 }
 function mtfDonchian(B, p) {
   const n = candles.length, hh = new Array(n).fill(null), ll = new Array(n).fill(null), memo = new Map();
@@ -463,12 +502,12 @@ function render() {
   const xs = new Array(total);
   for (let i = 0; i < total; i++) xs[i] = fmtT(i < n ? candles[i].t : last.t + (i - n + 1) * ms);
  
-  const MB = mtfBase();                             // 지표 기준 시간봉을 고정했으면 그 시간봉으로 계산
-  const dc = MB ? d.p.map(p => mtfDonchian(MB, p)) : d.p.map(donchian);   // [[상단, 하단] × 3]
+  const MB = mtfBase(), LB = MB ? null : ltfBase();   // 지표 기준 시간봉을 고정했으면 그 시간봉으로 계산 (MB 큰 봉 / LB 작은 봉)
+  const dc = MB ? d.p.map(p => mtfDonchian(MB, p)) : LB ? d.p.map(p => ltfDonchian(LB, p)) : d.p.map(donchian);   // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
-  const s200 = MB ? mtfBand(MB, d.smaLen, 0)[0] : sma(d.smaLen);
-  const s800 = !sh.sma2 ? [] : MB ? mtfBand(MB, d.sma2Len, 0)[0] : sma(d.sma2Len);
-  const dcOn = !!sh.dc, bb = sh.bb ? (MB ? mtfBand(MB, d.bbLen, d.bbMult) : bollinger(d.bbLen, d.bbMult)) : [[], [], []];
+  const s200 = MB ? mtfBand(MB, d.smaLen, 0)[0] : LB ? ltfBand(LB, d.smaLen, 0)[0] : sma(d.smaLen);
+  const s800 = !sh.sma2 ? [] : MB ? mtfBand(MB, d.sma2Len, 0)[0] : LB ? ltfBand(LB, d.sma2Len, 0)[0] : sma(d.sma2Len);
+  const dcOn = !!sh.dc, bb = sh.bb ? (MB ? mtfBand(MB, d.bbLen, d.bbMult) : LB ? ltfBand(LB, d.bbLen, d.bbMult) : bollinger(d.bbLen, d.bbMult)) : [[], [], []];
   const bbFill = []; if (sh.bb && d.bbFill) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
  
   // 기준 채널(기본 48) 터치 배경: 상단 터치 → 초록, 하단 터치 → 빨강
@@ -496,7 +535,7 @@ function render() {
     { step:false, lineStyle:{ color, width:1, type:'dashed', opacity:0.55 }, silent:true, tooltip:{ show:false } });
   const mid = (h, l) => h && l ? h.map((v, k) => (v + l[k]) / 2) : null;
  
-  const pr = MB ? {} : {                          // 미래선은 차트 시간봉 기준일 때만
+  const pr = MB || LB ? {} : {                          // 미래선은 차트 시간봉 기준일 때만
     h1: projection(d.p[0], true), l1: projection(d.p[0], false),
     h2: projection(d.p[1], true), l2: projection(d.p[1], false),
     h3: projection(d.p[2], true), l3: projection(d.p[2], false),
@@ -951,7 +990,9 @@ const selBar = document.createElement('div');
 selBar.id = 'selbar'; selBar.hidden = true;
 ov.parentNode.appendChild(selBar);
 let drawings = [], sel = -1, tool = 'cursor', pending = null, dragD = null, ver = 0, lastKey = '';
-let drawColor = '#2962ff', lastDown = {};
+let drawColor = '#ffffff', lastDown = {};   // 기본 선 색 흰색 (사람 요청 2026-12-17)
+// 색 바탕 위 글자색: 밝은 바탕이면 검정, 어두우면 흰색
+function ink(c) { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '')); if (!m) return '#fff'; const v = parseInt(m[1], 16), r = v >> 16, g = v >> 8 & 255, b = v & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#000' : '#fff'; }
 // 로그인 안 함: 이 브라우저에만 저장 / 로그인: 계정에 저장 (이 브라우저에는 빠른 표시용 사본)
 const dKey = (inst = S.inst) => 'okxdraw:' + (user ? user.id + ':' : '') + inst;
 const readLocal = k => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
@@ -1079,9 +1120,9 @@ function shapeSVG(d, i, V, preview) {
   if (d.type === 'text') {                                      // 글자: 찍은 시각·가격에 붙어 다님
     const x = V.X(d.a.t), y = V.Y(d.a.p), fz = d.fsz || 14, lines = String(d.txt || '').split('\n');
     const w = Math.max(...lines.map(l => [...l].reduce((m, ch) => m + (ch.charCodeAt(0) > 255 ? fz : fz * 0.6), 0))) + 12, h = lines.length * fz * 1.3 + 8;
-    if (d.bg) out += `<rect x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}" rx="4" fill="${col}" fill-opacity="0.18" stroke="${col}" stroke-opacity="0.6"/>`;
+    if (d.bg) out += `<rect x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}" rx="4" fill="${col}"/>`;   // 상자: 선 색 바탕 + 대비 글자색
     if (on) out += `<rect x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}" rx="4" fill="none" stroke="${col}" stroke-dasharray="3 3"/>`;
-    out += `<text class="dtext" x="${x}" y="${y}" fill="${col}" style="font-size:${fz}px">${lines.map((l, k) => `<tspan x="${x}" dy="${k ? fz * 1.3 : 0}">${escH(l) || ' '}</tspan>`).join('')}</text>`;
+    out += `<text class="dtext" x="${x}" y="${y}" fill="${d.bg ? ink(d.color || drawColor) : col}" style="font-size:${fz}px">${lines.map((l, k) => `<tspan x="${x}" dy="${k ? fz * 1.3 : 0}">${escH(l) || ' '}</tspan>`).join('')}</text>`;
     if (!preview) out += `<rect class="hitfill" data-i="${i}" x="${x - 6}" y="${y - fz - 4}" width="${w}" height="${h}"/>`;
     return out;
   }
@@ -1096,7 +1137,7 @@ function shapeSVG(d, i, V, preview) {
     const y = V.Y(d.p), xr = d.ray ? V.X(d.t) : g.x, x0 = Math.max(g.x, xr);
     if (x0 < R) out += `<line x1="${x0}" y1="${y}" x2="${R}" y2="${y}" stroke="${col}" ${LA(d, on, 1.3)}/>`;
     if (d.ray && xr >= g.x && xr <= R) out += `<circle cx="${xr}" cy="${y}" r="2.5" fill="${col}"/>`;
-    out += `<rect x="${R + 1}" y="${y - 9}" width="66" height="18" rx="3" fill="${col}"/><text x="${R + 5}" y="${y + 4}" fill="#fff">${fmtP(d.p)}</text>`;
+    out += `<rect x="${R + 1}" y="${y - 9}" width="66" height="18" rx="3" fill="${col}"/><text x="${R + 5}" y="${y + 4}" fill="${ink(d.color || '#2962ff')}">${fmtP(d.p)}</text>`;
     if (!preview && x0 < R) out += `<line class="hit" data-i="${i}" x1="${x0}" y1="${y}" x2="${R}" y2="${y}"/>`;
     if (d.alert && d.alert.on) out += bellSVG(R - 24, y - 20, col);
     out += handle(d.ray ? xr : (g.x + R) / 2, y, 0);
@@ -1166,8 +1207,8 @@ function shapeSVG(d, i, V, preview) {
       out += `<line x1="${L}" y1="${y}" x2="${Rr}" y2="${y}" stroke="${c}" stroke-width="1"/>`;
       const txt = (F.label ? String(l.v) : '') + (F.price ? (F.label ? ' (' + fmtP(pv) + ')' : fmtP(pv)) : '');
       if (txt && !rlv.some(v => Math.abs(v - l.v) < 1e-9)) out += F.lpos === 'R'                         // 라벨 오른쪽
-        ? (F.extR ? `<text x="${R - 4}" y="${y - 3}" fill="${c}" text-anchor="end">${txt}</text>` : `<text x="${Rr + 4}" y="${y + 4}" fill="${c}">${txt}</text>`)
-        : F.extL ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`
+        ? (F.extR ? `<text x="${R - 4}" y="${y - 3}" fill="${c}" text-anchor="end">${txt}</text>` : (Rr + 4 + txtW(txt) > R ? `<text x="${R - 4}" y="${y - 3}" fill="${c}" text-anchor="end">${txt}</text>` : `<text x="${Rr + 4}" y="${y + 4}" fill="${c}">${txt}</text>`))
+        : F.extL || L0 - 4 - txtW(txt) < g.x ? `<text x="${g.x + 4}" y="${y - 3}" fill="${c}">${txt}</text>`   // 시작점이 화면 왼쪽 밖이면 화면 안쪽에
                  : `<text x="${L0 - 4}" y="${y + 4}" fill="${c}" text-anchor="end">${txt}</text>`;
       if (!preview) out += `<line class="hit" data-i="${i}" x1="${L}" y1="${y}" x2="${Rr}" y2="${y}"/>`;
       if (alv.includes(l.v)) out += bellSVG(F.lpos === 'R' && F.extR ? L + 4 : Rr - 22, y - 18, c);
@@ -1203,7 +1244,7 @@ const snapT = t => idxToT(Math.round(tToIdx(t)));             // 봉 위치에 �
 function vLabel(d, V) {                                         // 수직선 시간 글자: 시간 축 위에 (차트 밖이라 잘라내기 없이)
   const g = V.g, x = V.X(d.t); if (x < g.x || x > g.x + g.width) return '';
   const B = g.y + g.height, lb = fmtT(d.t), w = lb.length * 6.8 + 12, col = esc(d.color || '#2962ff');
-  return `<rect x="${x - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3" fill="${col}"/><text x="${x}" y="${B + 15}" fill="#fff" text-anchor="middle">${lb}</text>`;
+  return `<rect x="${x - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3" fill="${col}"/><text x="${x}" y="${B + 15}" fill="${ink(d.color || '#2962ff')}" text-anchor="middle">${lb}</text>`;
 }
 function fzScale(fz) {                            // 차트 위 글자 크기 키우기/줄이기 (글자 뒤 상자도 같이)
   const tx = [...ov.querySelectorAll('text')], fs = tx.map(t => parseFloat(getComputedStyle(t).fontSize) || 11);
@@ -1379,7 +1420,7 @@ $('posBtns').addEventListener('click', toolClick);
 // 도구 막대의 피보 버튼: 누르면 이번에 그릴 피보 크기(일반·L·M·S, 1~3번)를 고르는 작은 창
 const fibPop = document.createElement('div'); fibPop.id = 'fibpop'; fibPop.hidden = true; document.body.appendChild(fibPop);
 function fibToolMark() {
-  const b = document.querySelector('.tools [data-tool=fib]'); if (!b) return;
+  const b = document.querySelector('.tools [data-tool=fibA]'); if (!b) return;
   let m = b.querySelector('.fsmark'); if (!m) { m = document.createElement('b'); m.className = 'fsmark'; b.appendChild(m); }
   const k = lastFs(), n = lastFn();
   m.textContent = k === 'N' ? '' : fsOptName(k, n); m.style.background = FS_COL[k];
@@ -1395,19 +1436,25 @@ function fibToolPop(on) {
   fibPop.style.top = Math.max(4, Math.min(r.top, innerHeight - h - 4)) + 'px';
 }
 // 피보 영역: 차트를 끌어 고른 구간의 최고가·최저가로 피보를 자동으로 (상승 = 저점 0 → 고점 1, 하락 = 고점 0 → 저점 1)
+let fibANm = '';                                   // 다음에 그릴 피보 이름 (그리면 비움)
 let fibADir = 'up'; try { fibADir = localStorage.getItem('okxfad') === 'down' ? 'down' : 'up'; } catch {}
 const fibAP = document.createElement('div'); fibAP.className = 'tpop'; fibAP.hidden = true; document.body.appendChild(fibAP);
 function fibAPop(on) {
   if (!on) { fibAP.hidden = true; return; }
   const it = (k, t) => `<button type="button" data-fad="${k}"${fibADir === k ? ' class="on"' : ''}>${fibADir === k ? '✓ ' : ''}${t}</button>`;
-  fibAP.innerHTML = `<div class="fph">피보나치 영역 (끌어서 구간 고르기)</div>` + it('up', '상승 · 저점 0 → 고점 1') + it('down', '하락 · 고점 0 → 저점 1')
-    + `<div class="fph" style="font-weight:400">크기는 피보나치 도구에서 고른 것 (${fsOptName(lastFs(), lastFn())})</div>`;
+  fibAP.innerHTML = `<div class="fph">피보나치 (끌어서 구간 고르기)</div>` + it('up', '상승 · 저점 0 → 고점 1') + it('down', '하락 · 고점 0 → 저점 1')
+    + `<i class="sep"></i><div class="fph">크기</div>${fsMenu('data-tfs', lastFs(), lastFn())}`
+    + `<i class="sep"></i><div class="fph">이름 (선택, 알림에 붙음)</div><input type="text" id="fibANm" maxlength="20" value="${escH(fibANm)}" placeholder="예: 4H 하락파동" style="margin:0 8px 6px;width:calc(100% - 16px);box-sizing:border-box">`;
   const r = document.querySelector('.tools [data-tool=fibA]').getBoundingClientRect(); fibAP.hidden = false;
   fibAP.style.left = Math.min(r.right + 6, innerWidth - fibAP.offsetWidth - 4) + 'px';
   fibAP.style.top = Math.max(4, Math.min(r.top, innerHeight - fibAP.offsetHeight - 4)) + 'px';
 }
 fibAP.addEventListener('pointerdown', e => e.stopPropagation());
-fibAP.addEventListener('click', e => { const b = e.target.closest('[data-fad]'); if (!b) return; fibADir = b.dataset.fad; try { localStorage.setItem('okxfad', fibADir); } catch {} fibAPop(false); setTool('fibA'); });
+fibAP.addEventListener('input', e => { if (e.target.id === 'fibANm') fibANm = e.target.value.slice(0, 20); });
+fibAP.addEventListener('keydown', e => { if (e.target.id === 'fibANm' && e.key === 'Enter') { fibAPop(false); setTool('fibA'); } e.stopPropagation(); });
+fibAP.addEventListener('click', e => {
+  const z = e.target.closest('[data-tfs]'); if (z) { setLastFs(z.dataset.tfs[0], +z.dataset.tfs.slice(1)); fibToolMark(); fibAPop(true); return; }
+  const b = e.target.closest('[data-fad]'); if (!b) return; fibADir = b.dataset.fad; try { localStorage.setItem('okxfad', fibADir); } catch {} fibAPop(false); setTool('fibA'); });
 function fibAFinish(bx) {                         // 끈 구간 안 봉들의 최고가·최저가 → 피보
   const n = candles.length; let i0 = Math.round(tToIdx(Math.min(bx.a.t, bx.b.t))), i1 = Math.round(tToIdx(Math.max(bx.a.t, bx.b.t)));
   i0 = Math.max(0, i0); i1 = Math.min(n - 1, i1);
@@ -1417,6 +1464,7 @@ function fibAFinish(bx) {                         // 끈 구간 안 봉들의 �
   const H = { t:candles[hi].t, p:candles[hi].h }, L = { t:candles[lo].t, p:candles[lo].l };
   const d = { type:'fib', a:fibADir === 'up' ? H : L, b:fibADir === 'up' ? L : H, color:drawColor, fib:fibTemplate(), fs:lastFs() };   // 0 = b, 1 = a
   if (lastFn() > 0) d.fn = lastFn();
+  if (fibANm.trim()) { d.nm = fibANm.trim(); fibANm = ''; }
   drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
 }
 fibPop.addEventListener('pointerdown', e => e.stopPropagation());
@@ -1470,6 +1518,7 @@ function ruleTargets(d) {
   return out;
 }
 // 차트: 단계 레벨마다 점선 + 오른쪽 끝에 "1.618 돌파 · 절반 익절 권유 (가격)". 울린 단계는 흐리게, 다시 살아나면 또렷하게. A.rshow === 0 이면 숨김
+function txtW(t) { return [...String(t)].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.8), 0) * FZ(); }
 function ruleSVG(d, V) {
   const A = d.alert; if (!A || !A.rOn || A.rshow === 0 || d.hide) return '';
   const T = fibRules(A); if (!T.length) return '';
@@ -1713,7 +1762,7 @@ ov.addEventListener('pointerdown', e => {
     if (last && e.pointerType === 'mouse' && Math.abs(V.X(last.t) - x) < 5 && Math.abs(V.Y(last.p) - y) < 5) { finishPath(); return; }  // 같은 점 다시 = 끝
     pending.pts.push(pt); delete pending.cur; pathBarShow(); changed(); return;
   }
-  if (tool === 'text') { e.preventDefault(); drawings.push({ type:'text', a:pt, txt:'', color:drawColor, fsz:lastTextSz }); sel = drawings.length - 1; setTool('cursor'); openText(sel, true); return; }
+  if (tool === 'text') { e.preventDefault(); drawings.push({ type:'text', a:pt, txt:'', color:drawColor, fsz:lastTextSz, ...(lastTextBg ? { bg:true } : {}) }); sel = drawings.length - 1; setTool('cursor'); openText(sel, true); return; }
   if (tool === 'pen') { pending = { type:'pen', pts:[pt], color:drawColor, lx:x, ly:y }; ov.setPointerCapture(e.pointerId); changed(); return; }
   if (touch && tool !== 'pen') {                                 // 터치: 누른 채 끌어서 그리기 (떼면 완성)
     e.preventDefault();
@@ -1837,6 +1886,7 @@ function pathBarShow() {
 // 글자 넣기·고치기
 let lastTextSz = 14;
 try { lastTextSz = +localStorage.getItem('okxtsz') || 14; } catch {}
+let lastTextBg = true; try { lastTextBg = localStorage.getItem('okxtbg') !== '0'; } catch {}   // 새 글자 기본: 상자 (흰 바탕 검정 글자)
 function openText(i, isNew) {
   const d = drawings[i]; if (!d) return;
   const old = { txt:d.txt, fsz:d.fsz, bg:d.bg };
@@ -1852,7 +1902,7 @@ function openText(i, isNew) {
       const z = e.target.closest('[data-tsz]'), b = e.target.closest('[data-tbg]'); if (!z && !b) return;
       d.txt = $('tTxt').value;
       if (z) { d.fsz = +z.dataset.tsz; lastTextSz = d.fsz; try { localStorage.setItem('okxtsz', d.fsz); } catch {} }
-      if (b) { if (b.dataset.tbg === '1') d.bg = true; else delete d.bg; }
+      if (b) { if (b.dataset.tbg === '1') d.bg = true; else delete d.bg; lastTextBg = !!d.bg; try { localStorage.setItem('okxtbg', d.bg ? '1' : '0'); } catch {} }
       $('dlgBody').innerHTML = body(); changed();
     },
     ok: () => { done = true; d.txt = $('tTxt').value.trim(); if (!d.txt) { const k = drawings.indexOf(d); if (k >= 0) drawings.splice(k, 1); sel = -1; } saveDrawings(); changed(); },
