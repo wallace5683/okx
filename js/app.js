@@ -61,7 +61,7 @@ const fsUni = d => !!d.uc || (S.show.fsu === 1 && fibSc(d) !== 'N');   // 피보
 const fibUC = d => d.uc || FS_COL[fibSc(d)];
 const FS_KEYS = ['N', 'L', 'M', 'S'], fsShort = k => k === 'N' ? '일반' : k;
 const GROUPS = () => { const d = I(), x = itfInfo(), sfx = x ? ' · ' + x[3] : ''; return [
-  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol], ['sma', `SMA ${d.smaLen}${sfx}`, d.smaCol], ['sma2', `SMA ${d.sma2Len}${sfx}`, d.sma2Col]]; };
+  ['dc', `DC ${d.p.join('·')}${sfx}`, d.up[1]], ['bb', `BB ${d.bbLen}, ${d.bbMult}${sfx}`, d.bbCol]]; };   // SMA 두 개는 차트에서 뺌 (사람 요청 2026-12-17; 이평 크로스 알람은 그대로)
 const DC_KEYS = ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'md1', 'md2', 'md3', 'bg', 'f1', 'f2', 'f3', 'mid'];   // 돈치안 세부 표시 (지표 설정 창에서)
 function togglesList() {
   const d = I(), p = d.p;
@@ -128,7 +128,7 @@ const tfShown = () => { const l = Array.isArray(S.tfList) && S.tfList.length ? S
 function buildTfBar() {
   $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
     + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>'
-    + `<label class="itf" title="지표(DC·BB·SMA)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 시간봉</span><select id="itf"><option value="">차트 시간봉</option>${
+    + `<label class="itf" title="지표(DC·BB)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 시간봉</span><select id="itf"><option value="">차트 시간봉</option>${
       TFS.filter(x => x[2] !== tfInfo()[2] || x[0] === S.itf).map(([k, , , l]) => `<option value="${k}" ${k === S.itf ? 'selected' : ''}>${l} 고정</option>`).join('')}</select></label>`;
   $('tfs').classList.toggle('itfOn', !!itfInfo());
 }
@@ -267,7 +267,7 @@ async function loadHTF(my) {
   const x = itfInfo(); if (!x || !candles.length) { htf = []; htfKey = ''; return; }
   const d = I(), span = Math.ceil((candles[candles.length - 1].t - candles[0].t) / x[2]);
   try {
-    const data = await loadHistory(S.inst, x[1], Math.min(3000, Math.max(...d.p, d.smaLen, d.sma2Len || 0, d.bbLen) + span + 5), my);
+    const data = await loadHistory(S.inst, x[1], Math.min(3000, Math.max(...d.p, d.bbLen) + span + 5), my);
     if (!data || my !== gen || S.itf !== x[0]) return;
     htf = data; ltfAt = Date.now(); htfKey = S.inst + '|' + x[0]; showMsg(''); render();
   } catch (e) { if (my === gen) showMsg('지표 기준 시간봉을 불러오지 못했습니다: ' + e.message); }
@@ -505,8 +505,7 @@ function render() {
   const MB = mtfBase(), LB = MB ? null : ltfBase();   // 지표 기준 시간봉을 고정했으면 그 시간봉으로 계산 (MB 큰 봉 / LB 작은 봉)
   const dc = MB ? d.p.map(p => mtfDonchian(MB, p)) : LB ? d.p.map(p => ltfDonchian(LB, p)) : d.p.map(donchian);   // [[상단, 하단] × 3]
   const [hh1, ll1] = dc[0], [hh2, ll2] = dc[1], [hh3, ll3] = dc[2];
-  const s200 = MB ? mtfBand(MB, d.smaLen, 0)[0] : LB ? ltfBand(LB, d.smaLen, 0)[0] : sma(d.smaLen);
-  const s800 = !sh.sma2 ? [] : MB ? mtfBand(MB, d.sma2Len, 0)[0] : LB ? ltfBand(LB, d.sma2Len, 0)[0] : sma(d.sma2Len);
+  const s200 = [], s800 = [];                      // SMA 표시 없앰
   const dcOn = !!sh.dc, bb = sh.bb ? (MB ? mtfBand(MB, d.bbLen, d.bbMult) : LB ? ltfBand(LB, d.bbLen, d.bbMult) : bollinger(d.bbLen, d.bbMult)) : [[], [], []];
   const bbFill = []; if (sh.bb && d.bbFill) for (let i = 1; i < n; i++) if (bb[1][i - 1] != null) bbFill.push([i - 1, bb[1][i - 1], bb[2][i - 1], bb[1][i], bb[2][i]]);
  
@@ -570,8 +569,6 @@ function render() {
     line('BB중간', bb[0], d.bbCol, 1, sh.bb, { step:false, lineStyle:{ color:d.bbCol, width:d.bbW || 1, type:'dashed', opacity:0.8 } }),
     line('BB상단', bb[1], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
     line('BB하단', bb[2], d.bbCol, d.bbW || 1, sh.bb, { step:false }),
-    line('SMA', s200, d.smaCol, d.smaW || 2, sh.sma, { step:false }),
-    line('SMA2', s800, d.sma2Col, d.sma2W || 2, sh.sma2, { step:false }),
     line('HH1', hh1, d.up[0], d.w[0], dcOn && sh.hh1), line('LL1', ll1, d.lo[0], d.w[0], dcOn && sh.ll1),
     line('HH2', hh2, d.up[1], d.w[1], dcOn && sh.hh2), line('LL2', ll2, d.lo[1], d.w[1], dcOn && sh.ll2),
     line('HH3', hh3, d.up[2], d.w[2], dcOn && sh.hh3), line('LL3', ll3, d.lo[2], d.w[2], dcOn && sh.ll3),
@@ -949,8 +946,6 @@ function tooltip(ps) {
     + '<hr style="border:0;border-top:1px solid #2a323d;margin:4px 0">'
     + (!k.dcOn ? '' : row('HH3 ' + p[2], k.hh3[i], d.up[2]) + row('HH2 ' + p[1], k.hh2[i], d.up[1]) + row('HH1 ' + p[0], k.hh1[i], d.up[0]))
     + (S.show.bb ? row('BB 상단', k.bb[1][i], d.bbCol) + row('BB 중간', k.bb[0][i], d.bbCol) + row('BB 하단', k.bb[2][i], d.bbCol) : '')
-    + (S.show.sma ? row('SMA ' + d.smaLen, k.s200[i], d.smaCol) : '')
-    + (S.show.sma2 && k.s800 ? row('SMA ' + d.sma2Len, k.s800[i], d.sma2Col) : '')
     + (!k.dcOn ? '' : row('LL1 ' + p[0], k.ll1[i], d.lo[0]) + row('LL2 ' + p[1], k.ll2[i], d.lo[1]) + row('LL3 ' + p[2], k.ll3[i], d.lo[2])) + '</div>';
 }
  
@@ -2664,9 +2659,8 @@ function tgForm() {
       <label class="ck"><input type="checkbox" id="dcShare"> 👥 공유</label>
       <button type="button" class="add" id="dcAdd">+ ${escH(S.inst)} 에 추가</button></div>
     <div id="dcList"><p class="hint">불러오는 중…</p></div>`;
-  const maSec = !user ? '' : `<h3>이평 크로스 알람</h3>
-    <div id="maList"><p class="hint">불러오는 중…</p></div>
-    <button type="button" class="add" id="maOpen">+ 이평 크로스 알람 만들기</button>`;
+  const maSec = !user ? '' : `<div id="maSec" hidden><h3>이평 크로스 알람</h3><p class="hint">이평 크로스 도구는 없앴어요. 남아 있는 알람은 여기서 끄거나 지울 수 있어요.</p>
+    <div id="maList"></div></div>`;   // 크로스 도구 삭제 (사람 요청 2026-12-17): 남은 알람만 보여 줌
   return acct + dcSec + maSec + guestTg + `
     <h3>${escH(S.inst)} 알람</h3>
     ${list ? `<table class="dt">${list}</table>` : '<p class="hint">아직 알람이 없어요. 추세선이나 수평선을 더블클릭하거나, 선택한 뒤 왼쪽 종 버튼을 눌러 만들어요.</p>'}
@@ -2808,6 +2802,7 @@ async function loadMa() {
     if (!user || !$('maList')) return;
     const { data, error } = await sbc.from('alert_lines').select('*').eq('user_id', user.id).eq('kind', 'ma');
     if (!$('maList')) return;
+    if ($('maSec')) $('maSec').hidden = !error && !data.length;
     $('maList').innerHTML = error ? `<p class="hint">불러오지 못했어요: ${escH(errText(error))}</p>`
       : data.length ? `<table class="dt">${data.map(r => `<tr><td>${escH(r.inst)} · ${escH(tfLabel(r.tf || ''))} · SMA ${r.dc_p} / ${Math.round(r.p)} · ${maDirT[r.dir] || ''} · ${{ every:'항상', twice:'두 번' }[r.repeat] || '한 번'}${r.shared ? ' · 👥 공유' : ''}</td>
           <td><input type="text" maxlength="80" data-mamemo="${escH(r.id)}" data-was="${escH(r.memo || '')}" value="${escH(r.memo || '')}" placeholder="메시지" style="width:14em"></td>

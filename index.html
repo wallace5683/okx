@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261217c">
+<link rel="stylesheet" href="css/style.css?v=20261217d">
 </head>
 <body>
 <header class="top">
@@ -76,7 +76,7 @@
     <button type="button" data-tool="range" title="날짜·가격 범위: 두 점을 클릭 (가격 변화, 봉 수, 기간 표시)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 7v10M9 10l3-3 3 3M7 12h10M14 9l3 3-3 3"/></svg></button>
     <button type="button" hidden id="dAlert" title="알람: 추세선·수평선을 선택한 뒤 누르거나 선을 더블클릭 (선택 없이 누르면 텔레그램 설정)"><svg viewBox="0 0 24 24"><path d="M12 4c-3 0-5 2.2-5 5v4l-2 3h14l-2-3V9c0-2.8-2-5-5-5zM10 19a2 2 0 0 0 4 0"/></svg></button>
     <button type="button" id="dShare" title="공유: 드로잉을 선택하고 누르면 다른 사람 차트에도 보임 (알림도 함께). 선택 없이 누르면 공유 설정" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button>
-    <button type="button" id="tMa" title="이평 크로스 알람: 두 이동평균선이 교차하면 텔레그램으로 알림 (예: 1분봉 200/800)"><svg viewBox="0 0 24 24"><path d="M3 17c4 0 6-10 10-10s5 4 8 4"/><path d="M3 8c5 0 7 9 11 9s4-3 7-3"/><circle cx="9.3" cy="12" r="1.6"/></svg></button>
+    <button type="button" id="tMa" hidden title="이평 크로스 알람: 두 이동평균선이 교차하면 텔레그램으로 알림 (예: 1분봉 200/800)"><svg viewBox="0 0 24 24"><path d="M3 17c4 0 6-10 10-10s5 4 8 4"/><path d="M3 8c5 0 7 9 11 9s4-3 7-3"/><circle cx="9.3" cy="12" r="1.6"/></svg></button>
     <button type="button" id="tTree" title="개체 트리: 드로잉 목록, 눌러서 선택, 눈으로 숨기기" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 5h3M4 12h3M4 19h3M10 5h10M10 12h10M10 19h10"/></svg></button>
     <button type="button" hidden id="dDel" title="선택한 그림 지우기 (Delete)"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></svg></button>
     <button type="button" id="tLock" title="모든 드로잉 잠그기" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
@@ -101,6 +101,6 @@
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261217c"></script>
+<script src="js/app.js?v=20261217d"></script>
 </body>
 </html>
