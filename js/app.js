@@ -1105,10 +1105,10 @@ function shapeSVG(d, i, V, preview) {
   if (d.type === 'pos') return posSVG(d, i, V, on, preview);
   if (d.type === 'fibbox') {                                    // 피보 영역 고르는 중: 끈 구간 + 그 안의 최고·최저
     const xa = V.X(d.a.t), xb = V.X(d.b.t), L = Math.min(xa, xb), W = Math.abs(xb - xa);
-    let h = -Infinity, l = Infinity; const n = candles.length, i0 = Math.max(0, Math.round(tToIdx(Math.min(d.a.t, d.b.t)))), i1 = Math.min(n - 1, Math.round(tToIdx(Math.max(d.a.t, d.b.t))));
-    for (let k = i0; k <= i1; k++) { if (candles[k].h > h) h = candles[k].h; if (candles[k].l < l) l = candles[k].l; }
+    let h = -Infinity, l = Infinity, hi = -1, lo = -1; const n = candles.length, i0 = Math.max(0, Math.round(tToIdx(Math.min(d.a.t, d.b.t)))), i1 = Math.min(n - 1, Math.round(tToIdx(Math.max(d.a.t, d.b.t))));
+    for (let k = i0; k <= i1; k++) { if (candles[k].h > h) { h = candles[k].h; hi = k; } if (candles[k].l < l) { l = candles[k].l; lo = k; } }
     out += `<rect x="${L}" y="${g.y}" width="${W}" height="${g.height}" fill="#2962ff" fill-opacity="0.08" stroke="#2962ff" stroke-dasharray="4 3"/>`;
-    if (isFinite(h)) { const up = fibADir === 'up';
+    if (isFinite(h)) { const up = fibAUp(hi, lo);
       for (const [p, t] of [[h, up ? '1' : '0'], [l, up ? '0' : '1']]) out += `<line x1="${L}" y1="${V.Y(p)}" x2="${L + W}" y2="${V.Y(p)}" stroke="#d7dde5" stroke-dasharray="2 2"/><text class="cafst" x="${L + W + 4}" y="${V.Y(p) + 4}" fill="#d7dde5">${t} (${fmtP(p)})</text>`; }
     return out;
   }   // 포지션: 점 + 진입선 + 피보마다 조정 %
@@ -1432,12 +1432,14 @@ function fibToolPop(on) {
 }
 // 피보 영역: 차트를 끌어 고른 구간의 최고가·최저가로 피보를 자동으로 (상승 = 저점 0 → 고점 1, 하락 = 고점 0 → 저점 1)
 let fibANm = '';                                   // 다음에 그릴 피보 이름 (그리면 비움)
-let fibADir = 'up'; try { fibADir = localStorage.getItem('okxfad') === 'down' ? 'down' : 'up'; } catch {}
+let fibADir = 'auto'; try { const v = localStorage.getItem('okxfad2'); if (v === 'up' || v === 'down') fibADir = v; } catch {}
+// 자동: 구간 안에서 저점이 먼저, 고점이 나중이면 상승 마디 / 고점이 먼저면 하락 마디 (같은 봉이면 양봉 = 상승)
+const fibAUp = (hi, lo) => fibADir === 'auto' ? (lo !== hi ? lo < hi : candles[hi].c >= candles[hi].o) : fibADir === 'up';
 const fibAP = document.createElement('div'); fibAP.className = 'tpop'; fibAP.hidden = true; document.body.appendChild(fibAP);
 function fibAPop(on) {
   if (!on) { fibAP.hidden = true; return; }
   const it = (k, t) => `<button type="button" data-fad="${k}"${fibADir === k ? ' class="on"' : ''}>${fibADir === k ? '✓ ' : ''}${t}</button>`;
-  fibAP.innerHTML = `<div class="fph">피보나치 (끌어서 구간 고르기)</div>` + it('up', '상승 · 저점 0 → 고점 1') + it('down', '하락 · 고점 0 → 저점 1')
+  fibAP.innerHTML = `<div class="fph">피보나치 (끌어서 구간 고르기)</div>` + it('auto', '자동 · 저점·고점 순서로 판단') + it('up', '상승 · 저점 0 → 고점 1') + it('down', '하락 · 고점 0 → 저점 1')
     + `<i class="sep"></i><div class="fph">크기</div>${fsMenu('data-tfs', lastFs(), lastFn())}`
     + `<i class="sep"></i><div class="fph">이름 (선택, 알림에 붙음)</div><input type="text" id="fibANm" maxlength="20" value="${escH(fibANm)}" placeholder="예: 4H 하락파동" style="margin:0 8px 6px;width:calc(100% - 16px);box-sizing:border-box">`;
   const r = document.querySelector('.tools [data-tool=fibA]').getBoundingClientRect(); fibAP.hidden = false;
@@ -1449,7 +1451,7 @@ fibAP.addEventListener('input', e => { if (e.target.id === 'fibANm') fibANm = e.
 fibAP.addEventListener('keydown', e => { if (e.target.id === 'fibANm' && e.key === 'Enter') { fibAPop(false); setTool('fibA'); } e.stopPropagation(); });
 fibAP.addEventListener('click', e => {
   const z = e.target.closest('[data-tfs]'); if (z) { setLastFs(z.dataset.tfs[0], +z.dataset.tfs.slice(1)); fibToolMark(); fibAPop(true); return; }
-  const b = e.target.closest('[data-fad]'); if (!b) return; fibADir = b.dataset.fad; try { localStorage.setItem('okxfad', fibADir); } catch {} fibAPop(false); setTool('fibA'); });
+  const b = e.target.closest('[data-fad]'); if (!b) return; fibADir = b.dataset.fad; try { localStorage.setItem('okxfad2', fibADir); } catch {} fibAPop(false); setTool('fibA'); });
 function fibAFinish(bx) {                         // 끈 구간 안 봉들의 최고가·최저가 → 피보
   const n = candles.length; let i0 = Math.round(tToIdx(Math.min(bx.a.t, bx.b.t))), i1 = Math.round(tToIdx(Math.max(bx.a.t, bx.b.t)));
   i0 = Math.max(0, i0); i1 = Math.min(n - 1, i1);
@@ -1457,7 +1459,7 @@ function fibAFinish(bx) {                         // 끈 구간 안 봉들의 �
   let hi = i0, lo = i0;
   for (let i = i0; i <= i1; i++) { if (candles[i].h > candles[hi].h) hi = i; if (candles[i].l < candles[lo].l) lo = i; }
   const H = { t:candles[hi].t, p:candles[hi].h }, L = { t:candles[lo].t, p:candles[lo].l };
-  const d = { type:'fib', a:fibADir === 'up' ? H : L, b:fibADir === 'up' ? L : H, color:drawColor, fib:fibTemplate(), fs:lastFs() };   // 0 = b, 1 = a
+  const up = fibAUp(hi, lo), d = { type:'fib', a:up ? H : L, b:up ? L : H, color:drawColor, fib:fibTemplate(), fs:lastFs() };   // 0 = b, 1 = a
   if (lastFn() > 0) d.fn = lastFn();
   if (fibANm.trim()) { d.nm = fibANm.trim(); fibANm = ''; }
   drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
