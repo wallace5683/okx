@@ -27,8 +27,8 @@ const C = {
 // 지표 기본값 (설정창 '지표 설정'에서 바꿀 수 있음)
 const IND_DEF = {
   p:[28, 333, 777],                             // 돈치안 기간 (사람이 정한 기본값 2026-12-17)
-  up:['#00B4FF', '#0F00E6', '#00D619'],         // 상단 색
-  lo:['#00B4FF', '#0F00E6', '#00D619'],         // 하단 색
+  up:['#00B4FF', '#8782FF', '#00D619'],         // 상단 색
+  lo:['#00B4FF', '#8782FF', '#00D619'],         // 하단 색
   w:[2, 2, 2],                                  // 선 굵기
   bg:0,                                         // 배경색 기준 채널 (0=1번, 1=2번, 2=3번)
   smaLen:200, smaCol:'#F23645', sma2Len:800, sma2Col:'#FF9800', sma2W:2,        // SMA 2: 1시간 800 = 4시간 200
@@ -37,6 +37,13 @@ const IND_DEF = {
  
 // 볼린저 기본 기간을 20 → 40으로 바꿈: 예전 기본값(20)을 그대로 쓰던 저장값은 40으로 옮김
 function bbMig(ind, raw) { if (raw && raw.bbV !== 2) { if (raw.bbLen == null || raw.bbLen === 20) ind.bbLen = 40; ind.bbV = 2; } return ind; }
+// DC 설정을 사람이 정한 값으로 한 번 맞춤 (2026-12-18 "이렇게 픽스해줘"): 저장된 설정도 한 번 바꿈, 그 뒤로는 각자 바꾼 값 유지
+function dcMig(s) {
+  if (!s || !s.ind || s.ind.dcV === 2) return false;
+  for (const k of ['p', 'up', 'lo', 'w', 'bg']) s.ind[k] = structuredClone(IND_DEF[k]);
+  for (const k of ['hh1', 'll1', 'hh2', 'll2', 'hh3', 'll3', 'md1', 'md2', 'md3', 'bg', 'f1', 'f2', 'f3', 'mid']) s.show[k] = DEF.show[k];
+  s.ind.dcV = 2; return true;
+}
 const DEF = { inst:'BTC-USDT-SWAP', tf:'15m', tfList:TF_DEF, itf:'', bars:2000, barsV:2, rulerAhead:80, ind:IND_DEF,
   show:{dc:1,bb:1,lg:1,hh1:1,ll1:1,hh2:1,ll2:1,hh3:0,ll3:0,sma:1,sma2:1,bg:1,f1:1,f2:1,f3:0,mid:1,md1:1,md2:1,md3:0,ruler:1,info:0,xpc:1,xmb:0,fN:1,fL:1,fM:1,fS:1,tl:0,tlV:1} };
 const BAR_OPTS = [1000, 2000, 3000, 5000];    // 불러올 봉 선택지 (기본 2000)
@@ -49,6 +56,7 @@ try {
   if (S.show.tlV !== 1) { S.show.tl = 0; S.show.tlV = 1; }   // 자동 추세선은 처음엔 꺼 둠 (잠깐 켜져 있던 것도 끔)
   { const raw = JSON.parse(localStorage.getItem('okxdc') || '{}'); S.bars = barsMig(S.bars, raw); S.barsV = 2; }
   S.ind = bbMig(Object.assign(structuredClone(IND_DEF), S.ind), S.ind);
+  dcMig(S);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
@@ -2467,6 +2475,7 @@ async function cloudLoadSettings() {
     if (v.scale) S.scale = v.scale;
     if (v.show) { S.show = Object.assign({}, DEF.show, v.show); if (S.show.tlV !== 1) { S.show.tl = 0; S.show.tlV = 1; } }
     if (v.ind) S.ind = bbMig(Object.assign(structuredClone(IND_DEF), v.ind), v.ind);
+    if (dcMig(S)) setTimeout(cloudSaveSettings, 0);
     if (v.fibdef && Array.isArray(v.fibdef.levels)) try { localStorage.setItem('okxfibdef', JSON.stringify(v.fibdef)); } catch {}
     try { localStorage.setItem('okxdc', JSON.stringify(S)); } catch {}
   } else cloudSaveSettings();                 // 처음 로그인: 지금 설정을 계정에 올림
