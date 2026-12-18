@@ -1733,6 +1733,14 @@ $('dClear').addEventListener('click', () => {
   if (kept.length) toast(`잠긴 그림 ${kept.length}개는 남겨 두었어요.`, true, 1);
 });
  
+// 도구를 고른 상태에서 오른쪽 클릭 = 도구 해제 (그리던 것은 취소, 경로는 2점 이상이면 남김)
+ov.addEventListener('contextmenu', e => {
+  if (tool === 'cursor' && !pickMode) return;
+  e.preventDefault(); e.stopPropagation();
+  if (pickMode) { endPick(null); return; }
+  if (pending && pending.type !== 'path') pending = null;
+  fibToolPop(false); fibAPop(false); setTool('cursor');
+});
 ov.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const V = view(); if (!V) return;
