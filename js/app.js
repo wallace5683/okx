@@ -607,9 +607,12 @@ function render() {
     series,
   };
   if (firstDraw) {
+    // 처음 보기: PC는 최근 봉 약 1400개 + 오른쪽 빈 공간 약 680봉 (사람이 고른 화면 2026-12-18, 15분봉 2주치), 폰은 예전처럼 160봉
+    const back = touchUI ? 160 : 1400, ahead = Math.max(rulerAhead() + RULER_W + 6, touchUI ? 0 : 680);
+    const z0 = Math.max(0, n - back), z1 = Math.min(total - 1, n + ahead);
     opt.dataZoom = [
-      { type:'inside', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + rulerAhead() + RULER_W + 6), filterMode:'filter' },
-      { type:'slider', xAxisIndex:0, startValue:Math.max(0, n - 160), endValue:Math.min(total - 1, n + rulerAhead() + RULER_W + 6), height:sliderH(), bottom:6,
+      { type:'inside', xAxisIndex:0, startValue:z0, endValue:z1, filterMode:'filter' },
+      { type:'slider', xAxisIndex:0, startValue:z0, endValue:z1, height:sliderH(), bottom:6,
         handleSize:'120%', moveHandleSize:touchUI ? 12 : 7,
         borderColor:'#262d37', fillerColor:'rgba(0,188,212,0.12)', textStyle:{ color:'#8a94a3' },
         dataBackground:{ lineStyle:{ color:'#3a4350' }, areaStyle:{ color:'#1a2029' } } },
