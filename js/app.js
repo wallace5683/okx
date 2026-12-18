@@ -136,9 +136,11 @@ const tfShown = () => { const l = Array.isArray(S.tfList) && S.tfList.length ? S
 function buildTfBar() {
   $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
     + '<button type="button" class="tfset" data-tfset="1" title="시간봉 고르기 (막대에 보일 것)">⚙</button>'
+    + '<span class="udg"><button type="button" id="tUndo" title="되돌리기 (Ctrl+Z)" disabled><svg viewBox="0 0 24 24"><path d="M9 6L4 11l5 5"/><path d="M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>'
+    + '<button type="button" id="tRedo" title="다시 실행 (Ctrl+Y)" disabled><svg viewBox="0 0 24 24"><path d="M15 6l5 5-5 5"/><path d="M20 11H10a5 5 0 0 0 0 10h3"/></svg></button></span>'
     + `<label class="itf" title="지표(DC·BB)를 계산할 시간봉. 예: 5분 차트에 4시간 DC"><span>지표 시간봉</span><select id="itf"><option value="">차트 시간봉</option>${
       TFS.filter(x => x[2] !== tfInfo()[2] || x[0] === S.itf).map(([k, , , l]) => `<option value="${k}" ${k === S.itf ? 'selected' : ''}>${l} 고정</option>`).join('')}</select></label>`;
-  $('tfs').classList.toggle('itfOn', !!itfInfo());
+  $('tfs').classList.toggle('itfOn', !!itfInfo()); undoMarkBtns();
 }
 buildTfBar();
 function openTfSet() {
@@ -2897,8 +2899,7 @@ $('dAlert').addEventListener('click', () => {
 });
 $('btnTg').addEventListener('click', openTg);
 $('tMa').addEventListener('click', openMa);
-$('tUndo').addEventListener('click', () => undoDo(false));
-$('tRedo').addEventListener('click', () => undoDo(true));
+$('tfs').addEventListener('click', e => { const b = e.target.closest('#tUndo, #tRedo'); if (b) undoDo(b.id === 'tRedo'); });   // 되돌리기 버튼은 시간봉 막대에
  
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {

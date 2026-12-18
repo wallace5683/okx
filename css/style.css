@@ -509,3 +509,7 @@ body.touch #legend .lg{background:rgba(14,17,22,.6)}
 .fibx th:nth-child(3),.fibx td:nth-child(3){width:auto}
 .unic .fibx th:nth-child(3),.unic .fibx td:nth-child(3){display:table-cell}
 .tools button:disabled{opacity:.35;cursor:default}
+.tfbar .udg{display:inline-flex;gap:2px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line);flex:0 0 auto}
+.tfbar .udg button{padding:4px 7px;line-height:0}
+.tfbar .udg svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tfbar .udg button:disabled{opacity:.35;cursor:default}
