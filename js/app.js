@@ -1043,7 +1043,8 @@ function undoDo(redo) {
   sel = -1; pending = null; writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); changed();
 }
 function saveDrawings() { undoMark(); writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }
-function changed() { ver++; drawRefresh(); lockAllMark(); const ot = $('otree'); if (ot && !ot.hidden) buildTree(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
+function undoMarkBtns() { try { const u = $('tUndo'), r = $('tRedo'); if (u) u.disabled = !undoS.length; if (r) r.disabled = !redoS.length; } catch {} }
+function changed() { ver++; drawRefresh(); lockAllMark(); undoMarkBtns(); const ot = $('otree'); if (ot && !ot.hidden) buildTree(); const b = $('dShare'); if (b) b.setAttribute('aria-pressed', sel >= 0 && drawings[sel] && drawings[sel].shared ? 'true' : 'false'); }
  
 // 시각 ↔ 봉 위치(소수 가능)
 function tToIdx(t) {
@@ -2896,6 +2897,8 @@ $('dAlert').addEventListener('click', () => {
 });
 $('btnTg').addEventListener('click', openTg);
 $('tMa').addEventListener('click', openMa);
+$('tUndo').addEventListener('click', () => undoDo(false));
+$('tRedo').addEventListener('click', () => undoDo(true));
  
 // 브라우저 탭이 다시 보이면 소켓 상태 점검
 document.addEventListener('visibilitychange', () => {

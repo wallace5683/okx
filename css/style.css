@@ -508,3 +508,4 @@ body.touch #legend .lg{background:rgba(14,17,22,.6)}
 @media(max-width:600px){.fibx th:nth-child(2),.fibx td:nth-child(2){width:60px}.fibx th:nth-child(4),.fibx td:nth-child(4){width:28px}}
 .fibx th:nth-child(3),.fibx td:nth-child(3){width:auto}
 .unic .fibx th:nth-child(3),.unic .fibx td:nth-child(3){display:table-cell}
+.tools button:disabled{opacity:.35;cursor:default}
