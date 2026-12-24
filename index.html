@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261218f">
+<link rel="stylesheet" href="css/style.css?v=20261224a">
 </head>
 <body>
 <header class="top">
@@ -70,6 +70,7 @@
     <button type="button" data-tool="vline" title="수직선: 한 번 클릭 (시간 표시, 미래 빈 곳에도 찍을 수 있음)"><svg viewBox="0 0 24 24"><path d="M12 2v20"/><circle cx="12" cy="12" r="2"/></svg></button>
     <button type="button" data-tool="fib" hidden title="피보나치 되돌림: 시작점과 끝점을 클릭"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 9.5h18M3 12h18M3 14.5h18M3 19h18"/></svg></button>
     <button type="button" data-tool="fibA" title="피보나치: 차트를 좌우로 끌면 그 구간의 최고가·최저가로 피보를 자동으로 그림 (상승·하락도 자동, 직접 고를 수도 있음)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1" stroke-dasharray="2 2"/><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>
+    <button type="button" data-tool="fibT" title="추적 피보나치: 저점(또는 고점)을 한 번 클릭하면 그 뒤의 최고가(최저가)를 따라 실시간으로 바뀜"><svg viewBox="0 0 24 24"><path d="M3 19h18M3 14h18M3 9.5h18M3 5h18" stroke-opacity=".55"/><path d="M4 19L20 5"/><circle cx="4" cy="19" r="2"/><path d="M16 5h4v4"/></svg></button>
     <button type="button" hidden id="dSet" title="피보나치 설정 (피보나치를 선택한 뒤, 또는 더블클릭)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
     <button type="button" data-tool="path" title="패스: 점을 차례로 클릭해 꺾은선 화살표 (더블클릭·Enter로 끝)"><svg viewBox="0 0 24 24"><path d="M3 19l6-9 4 6 7-11"/><path d="M16 5h4v4"/></svg></button>
     <button type="button" data-tool="text" title="텍스트: 넣을 곳을 클릭"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button>
@@ -101,6 +102,6 @@
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261218f"></script>
+<script src="js/app.js?v=20261224a"></script>
 </body>
 </html>

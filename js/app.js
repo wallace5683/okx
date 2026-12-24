@@ -625,6 +625,7 @@ function render() {
     chart.setOption(opt, { replaceMerge:['series'] });
   }
   render.cache = { hh1, ll1, hh2, ll2, hh3, ll3, s200, s800, bb, dcOn };
+  traceUpd();
   try { const z = (chart.getOption().dataZoom || [])[0]; if (z && z.startValue != null) zWin = [z.startValue, z.endValue]; } catch {}
 }
  
@@ -1094,6 +1095,33 @@ function fibDir(d) {                     // 1 너머 확장 레벨(1.618 …)이
   if (!d.a || !d.b) return 'up';
   const F = fibOf(d), [A, B] = F.rev ? [d.b, d.a] : [d.a, d.b]; return A.p >= B.p ? 'up' : 'down';
 }
+// 추적 피보 (사람 요청 2026-12-24): 찍은 점(b, 0)은 고정, 1(a)은 그 봉 이후의 최고가(저점에서 찍음) / 최저가(고점에서 찍음)를 실시간으로 따라감
+function traceEnd(d) {
+  const n = candles.length; if (!n || !d.b || d.b.t < candles[0].t) return null;
+  let i0 = Math.max(0, Math.ceil(tToIdx(d.b.t) - 1e-6)), k = i0;
+  if (i0 >= n) return null;
+  for (let i = i0; i < n; i++) if (d.tu ? candles[i].h > candles[k].h : candles[i].l < candles[k].l) k = i;
+  return { t:candles[k].t, p:d.tu ? candles[k].h : candles[k].l };
+}
+let traceTimer = 0;
+function traceUpd() {
+  let ch = false;
+  for (const d of drawings) if (d.type === 'fib' && d.trace) {
+    const e = traceEnd(d); if (!e || (d.a && d.a.t === e.t && d.a.p === e.p)) continue;
+    d.a = e; ch = true;
+  }
+  if (!ch) return;
+  changed();
+  if (!traceTimer) traceTimer = setTimeout(() => { traceTimer = 0; writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }, 3000);   // 알림 가격도 새 피보로 (3초에 한 번)
+}
+function traceNew(pt) {
+  const n = candles.length; if (!n) return;
+  const i = Math.max(0, Math.min(n - 1, Math.round(tToIdx(pt.t)))), c = candles[i], tu = Math.abs(pt.p - c.l) <= Math.abs(pt.p - c.h);
+  const d = { type:'fib', trace:1, tu:tu ? 1 : 0, b:{ t:c.t, p:tu ? c.l : c.h }, a:{ t:c.t, p:tu ? c.h : c.l }, color:drawColor, fib:fibTemplate(), fs:lastFs() };
+  if (lastFn() > 0) d.fn = lastFn();
+  const e = traceEnd(d); if (e) d.a = e;
+  drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
+}
 // 피보 안에서 어디까지 왔는지: 0 = 끝점, 1 = 시작점, 1 넘으면 목표 쪽 확장 (현재 / 끝점 이후 최고)
 function fibDepth(d) {
   if (!candles.length) return null;
@@ -1226,7 +1254,7 @@ function shapeSVG(d, i, V, preview) {
     if (!preview || i === -2) out += ruleSVG(d, V);           // -2 = 다른 사람이 공유한 그림
     {                                                        // 크기·방향 이름표 (예: M-2 하락 목표)
       const fc = FS_COL[fibSc(d)], up = fibDir(d) === 'up', dp = preview && i === -1 ? null : fibDepth(d);
-      const txt = `${d.nm ? d.nm + ' · ' : ''}${fibTag(d)} ${up ? '▲ 상승' : '▼ 하락'}` + (dp ? ` · 현재 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최대 ${dp.max.toFixed(3)}` : '') : '');
+      const txt = `${d.trace ? '추적 · ' : ''}${d.nm ? d.nm + ' · ' : ''}${fibTag(d)} ${up ? '▲ 상승' : '▼ 하락'}` + (dp ? ` · 현재 ${dp.now.toFixed(3)}` + (dp.max != null ? ` · 최대 ${dp.max.toFixed(3)}` : '') : '');
       const tx = Math.max(g.x + 2, Math.min(x1, x2)), ty = Math.min(y1, y2) - 8, tw = [...txt].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11.5 : 6.8), 12);
       if (S.show.ftag !== 0 || i === sel) out += `<g class="ftag"><rect x="${tx}" y="${ty - 14}" width="${tw}" height="18" rx="4" fill="${fc}" fill-opacity="0.92"/><text x="${tx + 6}" y="${ty - 1}" fill="#0e1116">${txt}</text></g>`;
     }
@@ -1773,6 +1801,7 @@ ov.addEventListener('pointerdown', e => {
   }
   const pt = V.pt(x, y);
   if (tool === 'posL' || tool === 'posS') { e.preventDefault(); posPlace(pt); return; }
+  if (tool === 'fibT') { e.preventDefault(); traceNew(pt); return; }
   if (tool === 'fibA') { e.preventDefault(); fibAPop(false); try { ov.setPointerCapture(e.pointerId); } catch {} pending = { type:'fibbox', a:pt, b:{ ...pt } }; guide = { x, y }; changed(); return; }
   if (tool === 'path') {                                        // 패스: 누를 때마다 점 추가, 완료 버튼·더블클릭·Enter로 끝
     e.preventDefault();
@@ -2092,6 +2121,7 @@ function openFib(i) {
     if ($('fFz')) { const z = fzOf($('fFz').value); if (z) F.fz = z; else delete F.fz; }
     readFs();
     if (d && $('fNm')) { const nm = $('fNm').value.trim().slice(0, 20); if (nm) d.nm = nm; else delete d.nm; }
+    if (d && $('fTr')) { d.trace = $('fTr').checked ? 1 : 0; if (d.trace) { const e = traceEnd(d); if (e) d.a = e; } }
     const ucv = $('fUcv'); if (d && ucv && ucv.value !== ucv.defaultValue) { d.uc = ucv.value; ucv.defaultValue = ucv.value; const lb = ucv.closest('label'); lb.classList.add('on'); lb.querySelector('.csw').style.background = ucv.value; for (const x of $('dlgBody').querySelectorAll('[data-cuc]')) x.classList.remove('on'); $('dlgBody').querySelector('.dt.fibt').closest('div').classList.add('unic'); }
     if (d) { d.fib = F; changed(); }
   };
@@ -2105,6 +2135,7 @@ function openFib(i) {
     const k = fibSc(d), n = fnOf(d), fd = d.fd || '', auto = fibDir(Object.assign({}, d, { fd:'' })) === 'up' ? '상승' : '하락', uc = d.uc;
     return `<div class="fset2">
       <div class="frow"><span class="flab">이름</span><input type="text" id="fNm" maxlength="20" value="${escH(d.nm || '')}" placeholder="예: 4시간 하락 파동 (알림에 이 이름이 붙어요)" style="flex:1;min-width:0"></div>
+      ${d.trace != null ? `<div class="frow"><span class="flab">추적</span><label class="ck"><input type="checkbox" id="fTr" ${d.trace ? 'checked' : ''}> 1을 찍은 점 이후의 ${d.tu ? '최고가' : '최저가'}에 맞춰 계속 움직이기</label></div>` : ''}
       <div class="frow"><span class="flab">구분</span>${FS_OPTS.map(([x, m]) => chip('data-cfs', x + m, x === k && m === n, `<i class="csw" style="background:${FS_COL[x]};width:8px;height:8px;border-radius:50%"></i>` + fsOptName(x, m))).join('')}</div>
       <div class="frow"><span class="flab">방향</span>${chip('data-cfd', '', !fd, '자동 (' + auto + ')')}${chip('data-cfd', 'up', fd === 'up', '▲ 상승')}${chip('data-cfd', 'down', fd === 'down', '▼ 하락')}</div>
       <div class="frow"><span class="flab">색</span>${chip('data-cuc', '0', !uc && !fsUni(d), '레벨별')}${k !== 'N' ? chip('data-cuc', 's', !uc && fsUni(d), `<i class="csw" style="background:${FS_COL[k]}"></i>${fsShort(k)} 공통색`) : ''}
