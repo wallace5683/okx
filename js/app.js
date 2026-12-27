@@ -1009,7 +1009,7 @@ const writeLocal = () => { try { localStorage.setItem(dKey(), JSON.stringify(dra
 let dGen = 0, dDirty = false;
 const dSaveTimers = new Map();
 function loadDrawings() {
-  drawings = migAll(readLocal(dKey())); sel = -1; pending = null; undoReset(); initAlerts(); others = []; changed();
+  drawings = migAll(readLocal(dKey())); sel = -1; pending = null; undoReset(); initAlerts(); others = []; changed(); if (candles.length) traceUpd();
   if (user) { cloudLoadDrawings(); loadOthers(); }
 }
 async function cloudLoadDrawings() {
@@ -1023,7 +1023,7 @@ async function cloudLoadDrawings() {
     if (!drawings.length) drawings = migAll(readLocal('okxdraw:' + inst));
     if (drawings.length) { cloudSaveDrawings(); syncAlerts(); }
   }
-  writeLocal(); sel = -1; undoReset(); initAlerts(); changed(); pullServerState();
+  writeLocal(); sel = -1; undoReset(); initAlerts(); changed(); if (candles.length) traceUpd(); pullServerState();
 }
 function cloudSaveDrawings() {
   if (!user || !sbc) return;
@@ -1097,11 +1097,13 @@ function fibDir(d) {                     // 1 너머 확장 레벨(1.618 …)이
 }
 // 추적 피보 (사람 요청 2026-12-24): 찍은 점(b, 0)은 고정, 1(a)은 그 봉 이후의 최고가(저점에서 찍음) / 최저가(고점에서 찍음)를 실시간으로 따라감
 function traceEnd(d) {
-  const n = candles.length; if (!n || !d.b || d.b.t < candles[0].t) return null;
-  let i0 = Math.max(0, Math.ceil(tToIdx(d.b.t) - 1e-6)), k = i0;
-  if (i0 >= n) return null;
-  for (let i = i0; i < n; i++) if (d.tu ? candles[i].h > candles[k].h : candles[i].l < candles[k].l) k = i;
-  return { t:candles[k].t, p:d.tu ? candles[k].h : candles[k].l };
+  const n = candles.length; if (!n || !d.b) return null;
+  const i0 = d.b.t < candles[0].t ? 0 : Math.max(0, Math.ceil(tToIdx(d.b.t) - 1e-6)); if (i0 >= n) return null;
+  let k = i0; for (let i = i0; i < n; i++) if (d.tu ? candles[i].h > candles[k].h : candles[i].l < candles[k].l) k = i;
+  const e = { t:candles[k].t, p:d.tu ? candles[k].h : candles[k].l }, o = d.a;
+  // 이 차트가 못 보는 구간(불러온 봉보다 오래됨, 큰 시간봉의 찍은 봉 안)에서 찾은 값은 지켜 둠
+  if (o && o.t >= d.b.t && o.t < candles[i0].t && (d.tu ? o.p > e.p : o.p < e.p)) return o;
+  return e;
 }
 let traceTimer = 0;
 function traceUpd() {
