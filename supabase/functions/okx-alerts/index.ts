@@ -1,4 +1,4 @@
-// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-17 v7.6 (DC 중심선 돌파 알람 · update-6.sql 필요, 알람 반복 한 번·두 번·매번 · update-5.sql 필요, 단계 알림 조건 상승·하락·자동, 이평 크로스 알람 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
+// OKX 추세선·수평선 이탈 알람 서버 (Supabase Edge Function) — 여러 사용자용 · 버전 2026-12-29 v7.7 (10분봉 = 5분봉 2개를 모아서, DC 중심선 돌파 알람 · update-6.sql 필요, 알람 반복 한 번·두 번·매번 · update-5.sql 필요, 단계 알림 조건 상승·하락·자동, 이평 크로스 알람 · update-4.sql 필요, 피보 단계 알림 종료 뒤 나머지 끄기, 피보나치 레벨 + 돈치안 갱신 알람 + 공유)
 // - action "check": 1분마다 Cron이 호출 (x-okx-key 필요). 모든 사용자의 알람선을 OKX 시세로 검사하고
 //   각자 연결한 텔레그램으로 보냄. 텔레그램 연결 요청(/start 코드)도 이때 처리
 // - action "ping" / "test" / "tglink": 로그인한 사용자가 차트 페이지에서 호출
@@ -12,7 +12,7 @@ const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const KEY = Deno.env.get("ALERT_KEY") ?? "";
 const TG_TOKEN = Deno.env.get("TELEGRAM_TOKEN") ?? "";
 const OKX = "https://www.okx.com";
-const BAR: Record<string, string> = { "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1H": "1H", "2H": "2H", "4H": "4H", "6H": "6Hutc", "12H": "12Hutc", "1D": "1Dutc", "2D": "2Dutc", "3D": "3Dutc", "1W": "1Wutc", "1M": "1Mutc" };
+const BAR: Record<string, string> = { "1m": "1m", "3m": "3m", "5m": "5m", "10m": "5m", "15m": "15m", "30m": "30m", "1H": "1H", "2H": "2H", "4H": "4H", "6H": "6Hutc", "12H": "12Hutc", "1D": "1Dutc", "2D": "2Dutc", "3D": "3Dutc", "1W": "1Wutc", "1M": "1Mutc" };
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-okx-key",
@@ -111,8 +111,25 @@ function offAfter(r: Row, upd: Record<string, unknown>) {
   upd.enabled = false;
 }
 
+// OKX에 없는 시간봉: 작은 봉 k개를 모음 (새 봉부터인 목록 → 새 봉부터인 목록, 덜 모인 봉은 마감 아님)
+const VBAR: Record<string, [number, number]> = { "10m": [2, 600_000] };
+function aggBars(d: string[][], k: number, ms: number): string[][] {
+  const m = new Map<number, { o: string; h: number; l: number; c: string; v: number; x: boolean; n: number; first: number }>();
+  for (const a of [...d].reverse()) {                         // 옛 봉부터
+    const t = Math.floor(+a[0] / ms) * ms, b = m.get(t);
+    if (!b) m.set(t, { o: a[1], h: +a[2], l: +a[3], c: a[4], v: +a[5], x: a[8] === "1", n: 1, first: +a[0] });
+    else { b.h = Math.max(b.h, +a[2]); b.l = Math.min(b.l, +a[3]); b.c = a[4]; b.v += +a[5]; b.x = b.x && a[8] === "1"; b.n++; }
+  }
+  return [...m.entries()].filter(([t, b]) => b.first === t)  // 앞부분이 잘린 봉은 버림
+    .map(([t, b]) => [String(t), b.o, String(b.h), String(b.l), b.c, String(b.v), "", "", b.x && b.n >= k ? "1" : "0"]).reverse();
+}
 // 최근 봉 need개 (새 봉부터). candles는 한 번에 300개까지라 나눠서 받음
 async function candlesN(inst: string, tf: string, need: number): Promise<string[][]> {
+  const vb = VBAR[tf];
+  if (vb) return aggBars(await candlesBase(inst, tf, need * vb[0] + vb[0]), vb[0], vb[1]).slice(0, need);
+  return candlesBase(inst, tf, need);
+}
+async function candlesBase(inst: string, tf: string, need: number): Promise<string[][]> {
   const out: string[][] = []; let after = "", hist = false;
   while (out.length < need) {
     const lim = Math.min(hist ? 100 : 300, need - out.length);     // candles는 최근 1440봉까지, 그보다 옛날은 history-candles
@@ -271,7 +288,7 @@ async function check() {
       if (r.basis === "close") {
         const k = r.inst + "|" + r.tf;
         if (!bars.has(k)) {
-          const d = await okx(`/api/v5/market/candles?instId=${encodeURIComponent(r.inst)}&bar=${BAR[r.tf ?? "1H"] ?? "1H"}&limit=3`);
+          const d = VBAR[r.tf ?? ""] ? await candlesN(r.inst, r.tf!, 3) : await okx(`/api/v5/market/candles?instId=${encodeURIComponent(r.inst)}&bar=${BAR[r.tf ?? "1H"] ?? "1H"}&limit=3`);
           const c = d.find((a: string[]) => a[8] === "1");           // 가장 최근 마감 봉
           if (c) bars.set(k, { t: +c[0], c: +c[4] });
         }

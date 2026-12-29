@@ -12,11 +12,11 @@ const rulerAhead = () => S.rulerAhead >= 5 && S.rulerAhead <= 500 ? Math.round(S
 // 시간 단위: 화면 표시 → OKX bar 값. 1D/1W는 UTC 기준(트레이딩뷰와 같음)
 // OKX가 주는 시간봉 전부. 위쪽 막대에 보일 것은 막대 끝 ⚙에서 고름 (S.tfList)
 const TFS = [
-  ['1m','1m',60e3,'1분'], ['3m','3m',180e3,'3분'], ['5m','5m',300e3,'5분'], ['15m','15m',900e3,'15분'], ['30m','30m',1800e3,'30분'],
+  ['1m','1m',60e3,'1분'], ['3m','3m',180e3,'3분'], ['5m','5m',300e3,'5분'], ['10m','10m',600e3,'10분'], ['15m','15m',900e3,'15분'], ['30m','30m',1800e3,'30분'],
   ['1H','1H',3600e3,'1시간'], ['2H','2H',7200e3,'2시간'], ['4H','4H',14400e3,'4시간'], ['6H','6Hutc',21600e3,'6시간'], ['12H','12Hutc',43200e3,'12시간'],
   ['1D','1Dutc',864e5,'일'], ['2D','2Dutc',1728e5,'2일'], ['3D','3Dutc',2592e5,'3일'], ['1W','1Wutc',6048e5,'주'], ['1M','1Mutc',2592e6,'월'],
 ];
-const TF_DEF = ['1m', '5m', '15m', '30m', '1H', '2H', '4H', '1D', '1W'];
+const TF_DEF = ['1m', '5m', '10m', '15m', '30m', '1H', '2H', '4H', '1D', '1W'];
  
 // 파인 스크립트와 같은 색 (TradingView 기본 팔레트 값)
 const C = {
@@ -56,7 +56,7 @@ try {
   if (S.show.tlV !== 1) { S.show.tl = 0; S.show.tlV = 1; }   // 자동 추세선은 처음엔 꺼 둠 (잠깐 켜져 있던 것도 끔)
   { const raw = JSON.parse(localStorage.getItem('okxdc') || '{}'); S.bars = barsMig(S.bars, raw); S.barsV = 2; }
   S.ind = bbMig(Object.assign(structuredClone(IND_DEF), S.ind), S.ind);
-  dcMig(S);
+  dcMig(S); if (S.tfV !== 2) tf10(S);
 } catch { S = structuredClone(DEF); }
 const I = () => S.ind;
 let insp = false;                              // 길게 눌러서 십자선·가격 정보를 보는 중
@@ -100,7 +100,7 @@ function cloudSaveSettings() {
   clearTimeout(setTimer);
   const uid0 = user.id;
   setTimer = setTimeout(async () => {
-    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, itf:S.itf || '', bars:S.bars, barsV:2, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
+    const data = { inst:S.inst, tf:S.tf, tfList:S.tfList, tfV:2, itf:S.itf || '', bars:S.bars, barsV:2, show:S.show, ind:S.ind, fibdef:fibTemplate(), rulerAhead:S.rulerAhead, scale:S.scale };
     const { error } = await sbc.from('user_settings').upsert({ user_id:uid0, data, updated_at:new Date().toISOString() }, { onConflict:'user_id' });
     if (error) toast('설정 저장 실패: ' + errText(error), false);
   }, 1500);
@@ -132,6 +132,8 @@ function setConn(state, text) {
 // ---------- 설정창 ----------
 $('inst').value = S.inst; $('bars').value = String(S.bars);
 if (!TFS.some(x => x[0] === S.tf)) S.tf = '15m';
+// 10분봉을 새로 넣으면서 (사람 요청 2026-12-29) 저장된 막대 목록에도 한 번 넣어 줌
+function tf10(s) { if (Array.isArray(s.tfList) && !s.tfList.includes('10m')) s.tfList = TFS.map(x => x[0]).filter(k => k === '10m' || s.tfList.includes(k)); s.tfV = 2; }
 const tfShown = () => { const l = Array.isArray(S.tfList) && S.tfList.length ? S.tfList : TF_DEF; return TFS.filter(x => l.includes(x[0]) || x[0] === S.tf); };
 function buildTfBar() {
   $('tfs').innerHTML = tfShown().map(([k, , , label]) => `<button type="button" data-tf="${k}" aria-pressed="${k===S.tf}">${label}</button>`).join('')
@@ -251,9 +253,23 @@ async function getJSON(url) {
   return j.data;
 }
 const toCandle = a => ({ t:+a[0], o:+a[1], h:+a[2], l:+a[3], c:+a[4], v:+a[5], x:a[8] === '1' });   // x: 마감된 봉
+// OKX에 없는 시간봉: 작은 봉을 모아서 만듦 (10분 = 5분 2개)
+const VBAR = { '10m':['5m', 2, 600e3] };
+function aggBars(list, k, ms) {                 // list: 오름차순 작은 봉 → 큰 봉 (덜 찬 마지막 봉은 진행 중)
+  const out = [];
+  for (const c of list) {
+    const t = Math.floor(c.t / ms) * ms, o = out[out.length - 1];
+    if (!o || o.t !== t) out.push({ t, o:c.o, h:c.h, l:c.l, c:c.c, v:c.v, x:c.x, n:1 });
+    else { o.h = Math.max(o.h, c.h); o.l = Math.min(o.l, c.l); o.c = c.c; o.v += c.v; o.x = o.x && c.x; o.n++; }
+  }
+  for (const o of out) { o.x = o.x && o.n >= k; delete o.n; }
+  return out;
+}
  
 // candles(최근 1440봉까지, 1회 300) → 부족하면 history-candles(1회 100)로 더 과거
 async function loadHistory(inst, bar, want, myGen) {
+  const vb = VBAR[bar];
+  if (vb) { const r = await loadHistory(inst, vb[0], want * vb[1] + vb[1], myGen); return r && aggBars(r, vb[1], vb[2]).slice(-want); }
   const map = new Map();
   let after = '', ep = 'candles';
   while (map.size < want) {
@@ -402,12 +418,17 @@ function closeWS() {
 }
 function openWS(my) {
   closeWS();
-  const [, bar] = tfInfo();
+  const [, bar] = tfInfo(), vb = VBAR[bar], sub = vb ? vb[0] : bar;
+  const feed = a => { const k = toCandle(a); if (!vb) return k;     // 작은 봉을 지금 큰 봉에 합침 (고가·저가는 줄지 않으니 합쳐도 맞음)
+    const ms = vb[2], t0 = Math.floor(k.t / ms) * ms, L = candles[candles.length - 1], prev = L && L.t === t0 ? L : null;
+    const x = k.x && k.t + ms / vb[1] >= t0 + ms;                  // 마지막 작은 봉이 마감되면 큰 봉도 마감
+    return prev ? { t:t0, o:prev.o, h:Math.max(prev.h, k.h), l:Math.min(prev.l, k.l), c:k.c, v:prev.v, x }
+                : { t:t0, o:k.o, h:k.h, l:k.l, c:k.c, v:k.v, x }; };
   const sock = new WebSocket(WS_URL);
   ws = sock;
   setConn('wait', '연결 중');
   sock.onopen = () => {
-    sock.send(JSON.stringify({ op:'subscribe', args:[{ channel:'candle' + bar, instId:S.inst }] }));
+    sock.send(JSON.stringify({ op:'subscribe', args:[{ channel:'candle' + sub, instId:S.inst }] }));
     pingTimer = setInterval(() => { if (sock.readyState === 1) sock.send('ping'); }, 25000);
   };
   sock.onmessage = e => {
@@ -416,7 +437,7 @@ function openWS(my) {
     if (m.event === 'notice') return;
     if (m.event === 'subscribe') { setConn('on', '실시간'); return; }
     if (m.event === 'error') { setConn('off', '구독 오류'); showMsg('실시간 구독 오류: ' + m.msg); return; }
-    if (m.data) { for (const a of m.data) { const k = toCandle(a); upsert(k); checkAlerts(k); } scheduleRender(); }
+    if (m.data) { for (const a of m.data) { const k = feed(a); if (k) { upsert(k); checkAlerts(k); } } scheduleRender(); }
   };
   sock.onclose = () => {
     if (my !== gen) return;
@@ -425,9 +446,10 @@ function openWS(my) {
     setTimeout(async () => {      // 끊긴 동안 빠진 봉을 채우고 다시 연결
       if (my !== gen) return;
       try {
-        const d = await getJSON(`${REST}/api/v5/market/candles?instId=${encodeURIComponent(S.inst)}&bar=${bar}&limit=300`);
+        const d = await getJSON(`${REST}/api/v5/market/candles?instId=${encodeURIComponent(S.inst)}&bar=${sub}&limit=300`);
         if (my !== gen) return;
-        for (const a of d.reverse()) upsert(toCandle(a));
+        const ks = d.reverse().map(toCandle);
+        for (const k of vb ? aggBars(ks, vb[1], vb[2]).slice(1) : ks) upsert(k);   // 맨 앞 큰 봉은 덜 모였을 수 있어 뺌
         scheduleRender();
       } catch {}
       openWS(my);
@@ -2541,6 +2563,7 @@ async function cloudLoadSettings() {
     if (v.tf && TFS.some(x => x[0] === v.tf)) S.tf = v.tf;
     if (typeof v.itf === 'string') S.itf = TFS.some(x => x[0] === v.itf) ? v.itf : '';
     if (Array.isArray(v.tfList) && v.tfList.length) S.tfList = v.tfList.filter(k => TFS.some(x => x[0] === k));
+    if (v.tfV !== 2) tf10(S);
     if (v.bars) { S.bars = barsMig(v.bars, v); S.barsV = 2; }
     if (v.rulerAhead) S.rulerAhead = +v.rulerAhead;
     if (v.scale) S.scale = v.scale;
