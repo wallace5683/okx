@@ -1116,10 +1116,19 @@ function traceUpd() {
   changed();
   if (!traceTimer) traceTimer = setTimeout(() => { traceTimer = 0; writeLocal(); dDirty = true; initAlerts(); cloudSaveDrawings(); syncAlerts(); }, 3000);   // 알림 가격도 새 피보로 (3초에 한 번)
 }
-function traceNew(pt) {
-  const n = candles.length; if (!n) return;
-  const i = Math.max(0, Math.min(n - 1, Math.round(tToIdx(pt.t)))), c = candles[i], tu = Math.abs(pt.p - c.l) <= Math.abs(pt.p - c.h);
-  const d = { type:'fib', trace:1, tu:tu ? 1 : 0, b:{ t:c.t, p:tu ? c.l : c.h }, a:{ t:c.t, p:tu ? c.h : c.l }, color:drawColor, fib:fibTemplate(), fs:lastFs() };
+// 찍은 자리 근처(PC ±12px, 폰 ±24px, 최소 ±2봉)에서 가장 낮은 저가 / 가장 높은 고가 중 손가락·마우스에 가까운 쪽에 붙임
+function traceSnap(V, x, y) {
+  const n = candles.length; if (!n || !V) return null;
+  const pt = V.pt(x, y), ic = Math.round(tToIdx(pt.t)), r = Math.max(2, Math.ceil((touchUI ? 24 : 12) / Math.max(0.5, V.step)));
+  const a = Math.max(0, ic - r), b = Math.min(n - 1, ic + r); if (a > b) return null;
+  let lo = a, hi = a; for (let i = a; i <= b; i++) { if (candles[i].l < candles[lo].l) lo = i; if (candles[i].h > candles[hi].h) hi = i; }
+  const tu = pt.p <= (candles[lo].l + candles[hi].h) / 2, k = tu ? lo : hi;   // 근처 봉들의 가운데보다 아래를 찍으면 저점
+  return { t:candles[k].t, p:tu ? candles[k].l : candles[k].h, tu };
+}
+function traceNew(V, x, y) {
+  const sn = traceSnap(V, x, y); if (!sn) return;
+  const tu = sn.tu, c = candles[Math.round(tToIdx(sn.t))];
+  const d = { type:'fib', trace:1, tu:tu ? 1 : 0, b:{ t:sn.t, p:sn.p }, a:{ t:c.t, p:tu ? c.h : c.l }, color:drawColor, fib:fibTemplate(), fs:lastFs() };
   if (lastFn() > 0) d.fn = lastFn();
   const e = traceEnd(d); if (e) d.a = e;
   drawings.push(d); sel = drawings.length - 1; saveDrawings(); setTool('cursor');
@@ -1319,6 +1328,8 @@ function drawRefresh() {
       + `<circle cx="${gx}" cy="${gy}" r="4"/><rect x="${R + 1}" y="${gy - 10}" width="70" height="20" rx="3"/><text x="${R + 5}" y="${gy + 4}">${fmtP(V.pt(gx, gy).p)}</text></g>`;
     const lb = fmtT(snapT(V.pt(gx, gy).t)), w = lb.length * 6.8 + 12, B = g.y + g.height;   // 시간 축 위 시간 글자
     guideT = `<g class="guide"><rect x="${gx - w / 2}" y="${B + 2}" width="${w}" height="18" rx="3"/><text x="${gx}" y="${B + 15}" text-anchor="middle">${lb}</text></g>`;
+    if (tool === 'fibT') { const sn = traceSnap(V, gx, gy); if (sn) { const sx = V.X(sn.t), sy = V.Y(sn.p);   // 추적 피보: 붙을 자리 미리 보기
+      body += `<circle cx="${sx}" cy="${sy}" r="6" fill="none" stroke="#fff" stroke-width="2"/><text x="${sx + 9}" y="${sy + (sn.tu ? 16 : -8)}" fill="#fff">${sn.tu ? '저점' : '고점'} ${fmtP(sn.p)}</text>`; } }
   }
   ov.innerHTML = `<defs><clipPath id="dclip"><rect x="${g.x - 56}" y="${g.y}" width="${g.width + 128}" height="${g.height}"/></clipPath></defs><g clip-path="url(#dclip)">${body}</g>${[...others, ...drawings, ...(pending ? [pending] : [])].filter(d => d.type === 'vline').map(d => vLabel(d, V)).join('')}${guideT}`;
   const fz = FZ(); if (fz !== 1 || ov.querySelector('[data-fz]')) fzScale(fz);
@@ -1803,7 +1814,7 @@ ov.addEventListener('pointerdown', e => {
   }
   const pt = V.pt(x, y);
   if (tool === 'posL' || tool === 'posS') { e.preventDefault(); posPlace(pt); return; }
-  if (tool === 'fibT') { e.preventDefault(); traceNew(pt); return; }
+  if (tool === 'fibT') { e.preventDefault(); traceNew(V, x, y); guide = null; return; }
   if (tool === 'fibA') { e.preventDefault(); fibAPop(false); try { ov.setPointerCapture(e.pointerId); } catch {} pending = { type:'fibbox', a:pt, b:{ ...pt } }; guide = { x, y }; changed(); return; }
   if (tool === 'path') {                                        // 패스: 누를 때마다 점 추가, 완료 버튼·더블클릭·Enter로 끝
     e.preventDefault();
